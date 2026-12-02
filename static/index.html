@@ -11,30 +11,24 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
       <span class="material-icons sidebar-logo">assignment</span>
-      <button class="header-module-btn" id="btnModuleLider" title="BOT - LIDER" onclick="goLiderModule()">
-        <span class="material-icons">diversity_3</span>
-        <span class="header-module-btn-label">LIDER</span>
-      </button>
       <div class="sidebar-header-text">
         <h1>FUNLIDI</h1>
-        <select id="moduleSelector" class="module-selector">
-          <option value="bot">FUNLIDI - BOT</option>
-          <option value="pagos">FUNLIDI - PAGOS</option>
-          <option value="ayudas">BOT - AYUDAS H.</option>
-          <option value="inventario">BOT - INVENTARIO</option>
-          <option value="cis">BOT - CIS</option>
-          <option value="lider">BOT - LIDER</option>
-          <option value="microlingotes">BORRADOR - MICROLINGOTES</option>
-          <option value="dinares">BORRADOR - DINARES</option>
-          <option value="contenedores">BORRADOR - CONTENEDORES</option>
-          <option value="consulta">CONSULTA GENERAL</option>
-          <option value="farley">B. DATOS - FARLEY</option>
-          <option value="verificacion">VERIFICACIÓN</option>
-          <option value="reparticion">VAQUITA - REPARTICIÓN</option>
-          <option value="vaquitas">VAQUITA - DIRECTORIO</option>
-        </select>
+        <span class="sidebar-subtitle">Panel de control</span>
       </div>
     </div>
+    <div class="module-switcher">
+      <button class="module-current" id="moduleCurrentBtn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Cambiar de modulo (Ctrl+K)">
+        <span class="material-icons module-current-icon" id="moduleCurrentIcon">smart_toy</span>
+        <span class="module-current-text">
+          <span class="module-current-group" id="moduleCurrentGroup">FUNLIDI</span>
+          <span class="module-current-label" id="moduleCurrentLabel">Bot FUNLIDI</span>
+        </span>
+        <span class="material-icons module-current-caret">unfold_more</span>
+      </button>
+      <div class="module-shortcut-hint"><kbd>Ctrl</kbd>+<kbd>K</kbd> para buscar modulos</div>
+      <div class="module-recent" id="moduleRecent" aria-label="Modulos recientes"></div>
+    </div>
+    <div class="sidebar-section-label">Secciones</div>
     <nav class="sidebar-nav" id="nav-bot">
       <button class="nav-btn active" data-section="registros">
         <span class="material-icons">list_alt</span>
@@ -177,6 +171,20 @@
         <span>Descargar</span>
       </button>
     </nav>
+    <nav class="sidebar-nav" id="nav-anticipo" style="display:none">
+      <button class="nav-btn active" data-section="anticipo-registros">
+        <span class="material-icons">how_to_reg</span>
+        <span>Validaciones</span>
+      </button>
+      <button class="nav-btn" data-section="anticipo-estadisticas">
+        <span class="material-icons">bar_chart</span>
+        <span>Estadisticas</span>
+      </button>
+      <button class="nav-btn" data-section="anticipo-descargar">
+        <span class="material-icons">download</span>
+        <span>Descargar</span>
+      </button>
+    </nav>
     <nav class="sidebar-nav" id="nav-consulta" style="display:none">
       <button class="nav-btn active" data-section="consulta-buscar">
         <span class="material-icons">search</span>
@@ -266,7 +274,17 @@
 
   <main class="main-content" id="mainContent">
     <header class="content-header">
-      <h2 class="section-title" id="sectionTitle">Registros</h2>
+      <div class="title-block">
+        <nav class="breadcrumb" id="breadcrumb" aria-label="Ubicacion">
+          <button type="button" class="breadcrumb-module" id="breadcrumbModule" title="Cambiar de modulo (Ctrl+K)">
+            <span class="material-icons" id="breadcrumbIcon">smart_toy</span>
+            <span id="breadcrumbGroup">FUNLIDI</span>
+            <span class="breadcrumb-sep">›</span>
+            <span id="breadcrumbLabel">Bot FUNLIDI</span>
+          </button>
+        </nav>
+        <h2 class="section-title" id="sectionTitle">Registros</h2>
+      </div>
       <button class="btn btn-refresh" id="btnRefresh" title="Actualizar datos">
         <span class="material-icons">refresh</span>
         Actualizar
@@ -1081,6 +1099,91 @@
           Descargar XLSX
         </button>
         <p class="download-info" id="contenedoresDownloadInfo"></p>
+      </div>
+    </section>
+
+    <!-- ========== ANTICIPO SECTIONS (BOT @antregalo_bot, solo lectura) ========== -->
+
+    <section class="content-section" id="section-anticipo-registros">
+      <div class="info-banner">
+        <span class="material-icons">info</span>
+        <p>Personas de la Liquidacion de Anticipo y lo que registra el bot <strong>@antregalo_bot</strong>: quien valido su documento, cuando, cuantas veces consulto y si hubo intentos fallidos. Solo lectura: los montos y validaciones no se editan desde aqui. Haz clic en una fila para ver el detalle.</p>
+      </div>
+      <div class="anticipo-progress" id="anticipoProgress" hidden>
+        <div class="anticipo-progress-text">
+          <span><strong id="anticipoProgressCount">0 de 0</strong> personas validaron su informacion en el bot</span>
+          <span class="anticipo-progress-pct" id="anticipoProgressPct">0%</span>
+        </div>
+        <div class="anticipo-progress-bar"><span id="anticipoProgressFill" style="width:0%"></span></div>
+      </div>
+      <div class="table-controls">
+        <div class="search-wrapper">
+          <span class="material-icons">search</span>
+          <input type="text" id="anticipoSearchInput" placeholder="Buscar por nombre, documento, pasaporte, @usuario, pais..." class="search-input">
+        </div>
+        <div class="segmented" id="anticipoEstadoFilter" role="group" aria-label="Filtrar por estado">
+          <button type="button" class="segmented-btn active" data-value="">Todos <span class="segmented-count" data-count=""></span></button>
+          <button type="button" class="segmented-btn" data-value="validado">Validados <span class="segmented-count" data-count="validado"></span></button>
+          <button type="button" class="segmented-btn" data-value="pendiente">Pendientes <span class="segmented-count" data-count="pendiente"></span></button>
+          <button type="button" class="segmented-btn" data-value="fallos">Con intentos fallidos <span class="segmented-count" data-count="fallos"></span></button>
+        </div>
+        <select id="anticipoSort" class="flayer-filter" aria-label="Ordenar">
+          <option value="nombre">Ordenar: Nombre</option>
+          <option value="reciente">Ordenar: Consulta mas reciente</option>
+          <option value="consultas">Ordenar: Mas consultas</option>
+          <option value="fallos">Ordenar: Mas intentos fallidos</option>
+          <option value="pago">Ordenar: Mayor pago</option>
+        </select>
+        <span class="table-count" id="anticipoTableCount">0 registros</span>
+      </div>
+      <div class="table-wrapper">
+        <table class="data-table" id="anticipoTable">
+          <thead>
+            <tr>
+              <th style="width:36px"></th>
+              <th>Nombres y Apellidos</th>
+              <th>Usuario TG</th>
+              <th>Documento</th>
+              <th>Pais</th>
+              <th style="text-align:right">Anticipo</th>
+              <th style="text-align:right">Pago</th>
+              <th>Estado</th>
+              <th style="text-align:right">Consultas</th>
+              <th>Ultima consulta</th>
+            </tr>
+          </thead>
+          <tbody id="anticipoTableBody">
+            <tr class="empty-row">
+              <td colspan="10">
+                <div class="empty-state">
+                  <span class="material-icons empty-icon">inbox</span>
+                  <p>Cargando datos...</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="content-section" id="section-anticipo-estadisticas">
+      <div class="stats-grid" id="anticipoStatsGrid">
+        <!-- Rendered by JS -->
+      </div>
+      <h3 class="section-subtitle anticipo-subtitle">Ultimas consultas en el bot</h3>
+      <div class="anticipo-recent" id="anticipoRecent"></div>
+    </section>
+
+    <section class="content-section" id="section-anticipo-descargar">
+      <div class="download-container">
+        <span class="material-icons download-icon">file_download</span>
+        <h3>Descargar datos en Excel</h3>
+        <p class="download-desc">Se descargara un archivo de Excel con todas las personas de la Liquidacion de Anticipo, sus montos, datos de contacto y el estado de validacion en el bot (primera validacion, ultima consulta, consultas e intentos fallidos).</p>
+        <button class="btn btn-download" id="btnAnticipoDownload">
+          <span class="material-icons">description</span>
+          Descargar XLSX
+        </button>
+        <p class="download-info" id="anticipoDownloadInfo"></p>
       </div>
     </section>
 
@@ -2283,6 +2386,23 @@
             <button class="btn btn-secondary" onclick="closeContenedoresDeleteModal()">Cancelar</button>
             <button class="btn btn-danger" onclick="executeContenedoresDelete()">Eliminar</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Module launcher (Ctrl+K) -->
+    <div class="module-palette-overlay" id="modulePalette" hidden>
+      <div class="module-palette" role="dialog" aria-modal="true" aria-label="Cambiar de modulo">
+        <div class="module-palette-search">
+          <span class="material-icons">search</span>
+          <input type="text" id="modulePaletteInput" placeholder="Buscar modulo o seccion... (ej: anticipo, dinares, estadisticas)" autocomplete="off" spellcheck="false" aria-controls="modulePaletteList">
+          <kbd>Esc</kbd>
+        </div>
+        <div class="module-palette-list" id="modulePaletteList" role="listbox"></div>
+        <div class="module-palette-footer">
+          <span><kbd>↑</kbd><kbd>↓</kbd> moverse</span>
+          <span><kbd>Enter</kbd> abrir</span>
+          <span><kbd>Ctrl</kbd>+<kbd>K</kbd> abrir desde cualquier pantalla</span>
         </div>
       </div>
     </div>

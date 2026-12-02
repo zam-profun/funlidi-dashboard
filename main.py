@@ -2557,6 +2557,134 @@ async def set_contenedores_validacion(data: dict = Body(...)):
     return {"success": True, "validado": validado}
 
 
+# ========== ANTICIPO (BOT @antregalo_bot) ENDPOINTS ==========
+# Solo lectura: liquidacion_anticipo (datos) + anticipo_validaciones (lo que
+# registra el bot). El dashboard no modifica montos ni validaciones.
+
+ANTICIPO_TABLE = "liquidacion_anticipo"
+ANTICIPO_FLAG_TABLE = "anticipo_validaciones"
+
+
+def _anticipo_rows():
+    rows = supabase_inventario.table(ANTICIPO_TABLE).select("*").order("nombre_completo").execute().data or []
+    flags = {}
+    for f in (supabase_inventario.table(ANTICIPO_FLAG_TABLE).select("*").execute().data or []):
+        key = _norm_contenedor_user(f.get("telegram_username"))
+        if key:
+            flags[key] = f
+    for r in rows:
+        f = flags.get(_norm_contenedor_user(r.get("telegram_username"))) or {}
+        r["validado"] = bool(f.get("validado"))
+        r["validated_at"] = f.get("validated_at")
+        r["ultima_consulta"] = f.get("ultima_consulta")
+        r["consultas"] = to_int(f.get("consultas"))
+        r["intentos_fallidos"] = to_int(f.get("intentos_fallidos"))
+        r["flag_telegram_user_id"] = f.get("telegram_user_id")
+        r["interactuo"] = bool(f)  # escribio al bot alguna vez (valido o fallo)
+    return rows
+
+
+@app.get("/api/anticipo/data")
+async def get_anticipo_data():
+    rows = _anticipo_rows()
+    return {"data": rows, "total": len(rows)}
+
+
+@app.get("/api/anticipo/stats")
+async def get_anticipo_stats():
+    rows = _anticipo_rows()
+    total = len(rows)
+    validados = [r for r in rows if r["validado"]]
+    con_fallos = [r for r in rows if r["intentos_fallidos"] > 0]
+    sin_validar_con_fallos = [r for r in con_fallos if not r["validado"]]
+    recientes = sorted(
+        (r for r in rows if r.get("ultima_consulta")),
+        key=lambda r: str(r["ultima_consulta"]), reverse=True,
+    )[:10]
+    return {
+        "total": total,
+        "validados": len(validados),
+        "pendientes": total - len(validados),
+        "pct_validado": round(len(validados) / total * 100, 1) if total else 0,
+        "total_consultas": sum(r["consultas"] for r in rows),
+        "con_fallos": len(con_fallos),
+        "fallos_sin_validar": len(sin_validar_con_fallos),
+        "total_intentos_fallidos": sum(r["intentos_fallidos"] for r in rows),
+        "total_anticipo": sum(to_int(r.get("anticipo")) for r in rows),
+        "total_pago": sum(to_int(r.get("pago")) for r in rows),
+        "pago_validado": sum(to_int(r.get("pago")) for r in validados),
+        "ultima_consulta": recientes[0]["ultima_consulta"] if recientes else None,
+        "recientes": [
+            {
+                "nombre_completo": r.get("nombre_completo"),
+                "telegram_username": r.get("telegram_username"),
+                "ultima_consulta": r.get("ultima_consulta"),
+                "consultas": r["consultas"],
+            }
+            for r in recientes
+        ],
+    }
+
+
+@app.get("/api/anticipo/download")
+async def download_anticipo_xlsx():
+    rows = _anticipo_rows()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Liquidacion Anticipo"
+    ws.append([
+        "Usuario Telegram", "Nombres y Apellidos", "Pasaporte", "Documento Identidad",
+        "Telefono", "Correo", "Ciudad", "Departamento", "Pais", "Codigo Postal",
+        "ANTICIPO", "PAGO", "Validado", "Primera validacion", "Ultima consulta",
+        "Consultas", "Intentos fallidos",
+    ])
+    for r in rows:
+        u = r.get("telegram_username")
+        ws.append([
+            "@" + u if u else "-",
+            r.get("nombre_completo") or "-",
+            r.get("pasaporte") or "-",
+            r.get("documento_identidad") or "-",
+            r.get("telefono") or "-",
+            r.get("correo") or "-",
+            r.get("ciudad") or "-",
+            r.get("departamento") or "-",
+            r.get("pais") or "-",
+            r.get("codigo_postal") or "-",
+            to_int(r.get("anticipo")),
+            to_int(r.get("pago")),
+            "Si" if r["validado"] else "No",
+            formatear_fecha_simple(r["validated_at"]) if r["validated_at"] else "-",
+            formatear_fecha_simple(r["ultima_consulta"]) if r["ultima_consulta"] else "-",
+            r["consultas"],
+            r["intentos_fallidos"],
+        ])
+
+    from openpyxl.styles import Font, PatternFill
+    header_fill = PatternFill(start_color="7986CB", end_color="7986CB", fill_type="solid")
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = Font(bold=True, size=11)
+    for row in ws.iter_rows(min_row=2, min_col=11, max_col=12):
+        for cell in row:
+            cell.number_format = "#,##0"
+    for column in ws.columns:
+        width = max(len(str(c.value)) if c.value is not None else 0 for c in column)
+        ws.column_dimensions[column[0].column_letter].width = min(width + 4, 40)
+    ws.freeze_panes = "C2"
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    hoy = datetime.now(COL_TZ)
+    filename = f"Liquidacion_Anticipo_{hoy.day:02d}-{hoy.month:02d}-{hoy.year}.xlsx"
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 # ========== LIDER CANAL ENDPOINTS ==========
 
 LIDER_TABLE = "lider_entradas"

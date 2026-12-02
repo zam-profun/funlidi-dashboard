@@ -13,16 +13,75 @@ function cisAccessAllowed() {
 
 function applyCisAccess() {
   if (cisAccessAllowed()) return;
-  const sel = document.getElementById("moduleSelector");
-  const opt = sel.querySelector('option[value="cis"]');
-  if (opt) opt.remove();
+  // The launcher is built from availableModules(), which already drops CIS.
   const nav = document.getElementById("nav-cis");
   if (nav) nav.style.display = "none";
+}
+
+// ========== MODULE REGISTRY ==========
+// Single source of truth for navigation: launcher, theme, breadcrumb, recents
+// and URL (#/modulo/seccion) are all derived from this list. To add a module:
+// add an entry here + its <nav id="nav-ID"> and sections in index.html.
+const MODULE_GROUPS = [
+  { id: "funlidi", label: "FUNLIDI" },
+  { id: "bots", label: "BOTS" },
+  { id: "borradores", label: "BORRADORES" },
+  { id: "vaquitas", label: "VAQUITAS" },
+  { id: "herramientas", label: "HERRAMIENTAS" },
+];
+
+const MODULES = [
+  { id: "bot", group: "funlidi", label: "Bot FUNLIDI", icon: "smart_toy", desc: "Registros del bot principal" },
+  { id: "pagos", group: "funlidi", label: "Pagos", icon: "payments", desc: "Pagos por flayer y personas" },
+  { id: "ayudas", group: "bots", label: "Ayudas Humanitarias", icon: "volunteer_activism", desc: "Registros y beneficiarios" },
+  { id: "inventario", group: "bots", label: "Inventario", icon: "inventory_2", desc: "Adquisiciones y productos" },
+  { id: "cis", group: "bots", label: "CIS", icon: "badge", desc: "Documentos CIS", restricted: "cis" },
+  { id: "lider", group: "bots", label: "Lider", icon: "diversity_3", desc: "Canal, entradas y lider elegido" },
+  { id: "anticipo", group: "bots", label: "Anticipo", icon: "account_balance_wallet", desc: "Quien valido en @antregalo_bot", badge: "NUEVO" },
+  { id: "microlingotes", group: "borradores", label: "Microlingotes", icon: "toll", desc: "Listado y validaciones" },
+  { id: "dinares", group: "borradores", label: "Dinares", icon: "currency_exchange", desc: "Listado y validaciones" },
+  { id: "contenedores", group: "borradores", label: "Contenedores", icon: "local_shipping", desc: "Listado y validaciones" },
+  { id: "reparticion", group: "vaquitas", label: "Reparticion", icon: "pie_chart", desc: "Reparticion vaquita 100 cupos" },
+  { id: "vaquitas", group: "vaquitas", label: "Directorio", icon: "groups", desc: "Directorio y participaciones" },
+  { id: "consulta", group: "herramientas", label: "Consulta General", icon: "manage_search", desc: "Buscar una persona en todas las bases" },
+  { id: "verificacion", group: "herramientas", label: "Verificacion", icon: "fact_check", desc: "Cruce Farley vs Inventario" },
+  { id: "farley", group: "herramientas", label: "B. Datos Farley", icon: "storage", desc: "CRM: miembros y promociones" },
+];
+
+const RECENT_KEY = "funlidi_recent_modules";
+const LAST_KEY = "funlidi_last_route";
+
+function availableModules() {
+  return MODULES.filter((m) => m.restricted !== "cis" || cisAccessAllowed());
+}
+
+function getModule(id) {
+  return availableModules().find((m) => m.id === id) || null;
+}
+
+function groupLabel(groupId) {
+  const g = MODULE_GROUPS.find((x) => x.id === groupId);
+  return g ? g.label : "";
+}
+
+function storageGet(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function storageSet(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode */ }
 }
 
 document.addEventListener("DOMContentLoaded", function() {
   checkAuth().then(function(resp) {
     if (resp.authenticated) {
+      // Session still valid (e.g. page reload): skip the password screen.
+      document.getElementById("loginOverlay").style.display = "none";
       document.getElementById("userNameDisplay").textContent = resp.username;
       document.getElementById("userBadge").style.display = "";
       initializeApp();
@@ -100,81 +159,312 @@ function initializeApp() {
   initReparticionDownload();
   initVaquitasSearch();
   initVaquitasDownload();
+  initAnticipo();
 
-  loadSection("registros");
+  initRouting();
   startAutoRefresh();
 }
+
+// ========== NAVIGATION: sections, modules, URL routing ==========
 
 function initNavigation() {
   document.querySelectorAll(".sidebar-nav").forEach((nav) => {
     nav.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        nav.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const section = btn.dataset.section;
-        switchSection(section);
-        loadSection(section);
+        activateNavButton(nav, btn);
+        pushRoute();
       });
     });
   });
 }
 
+function activateNavButton(nav, btn) {
+  nav.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  const section = btn.dataset.section;
+  switchSection(section);
+  loadSection(section);
+}
+
 function initModuleSelector() {
-  document.getElementById("moduleSelector").addEventListener("change", (e) => {
-    switchModule(e.target.value);
-  });
+  document.getElementById("moduleCurrentBtn").addEventListener("click", openModulePalette);
+  document.getElementById("breadcrumbModule").addEventListener("click", openModulePalette);
+  initModulePalette();
 }
 
+// Kept for old inline handlers / bookmarks.
 function goLiderModule() {
-  document.getElementById("moduleSelector").value = "lider";
-  switchModule("lider");
+  goToModule("lider");
 }
 
-function switchModule(module) {
-  if (module === "cis" && !cisAccessAllowed()) {
-    switchModule("bot");
-    document.getElementById("moduleSelector").value = "bot";
+function goToModule(module, opts) {
+  switchModule(module, opts);
+  pushRoute();
+}
+
+// switchModule(module, {section, mod}) shows the module's nav, theme and the
+// requested section (or the first one). It does not touch the URL itself.
+function switchModule(module, opts) {
+  opts = opts || {};
+  const meta = getModule(module);
+  if (!meta) {
+    if (module !== "bot") switchModule("bot");
     return;
   }
   currentModule = module;
-  document.getElementById("btnModuleLider").classList.toggle("active", module === "lider");
-  document.getElementById("nav-bot").style.display = module === "bot" ? "" : "none";
-  document.getElementById("nav-pagos").style.display = module === "pagos" ? "" : "none";
-  document.getElementById("nav-ayudas").style.display = module === "ayudas" ? "" : "none";
-  document.getElementById("nav-inventario").style.display = module === "inventario" ? "" : "none";
-  document.getElementById("nav-cis").style.display = module === "cis" ? "" : "none";
-  document.getElementById("nav-lider").style.display = module === "lider" ? "" : "none";
-  document.getElementById("nav-microlingotes").style.display = module === "microlingotes" ? "" : "none";
-  document.getElementById("nav-dinares").style.display = module === "dinares" ? "" : "none";
-  document.getElementById("nav-contenedores").style.display = module === "contenedores" ? "" : "none";
-  document.getElementById("nav-consulta").style.display = module === "consulta" ? "" : "none";
-  document.getElementById("nav-farley").style.display = module === "farley" ? "" : "none";
-  document.getElementById("nav-verificacion").style.display = module === "verificacion" ? "" : "none";
-  document.getElementById("nav-reparticion").style.display = module === "reparticion" ? "" : "none";
-  document.getElementById("nav-vaquitas").style.display = module === "vaquitas" ? "" : "none";
+
+  MODULES.forEach((m) => {
+    const nav = document.getElementById("nav-" + m.id);
+    if (nav) nav.style.display = m.id === module ? "" : "none";
+    document.body.classList.toggle("theme-" + m.id, m.id === module && m.id !== "bot" && m.id !== "pagos");
+  });
   document.querySelectorAll(".content-section").forEach((s) => s.classList.remove("active"));
   document.querySelectorAll(".sidebar-nav .nav-btn").forEach((b) => b.classList.remove("active"));
 
-  document.body.classList.toggle("theme-ayudas", module === "ayudas");
-  document.body.classList.toggle("theme-inventario", module === "inventario");
-  document.body.classList.toggle("theme-cis", module === "cis");
-  document.body.classList.toggle("theme-lider", module === "lider");
-  document.body.classList.toggle("theme-microlingotes", module === "microlingotes");
-  document.body.classList.toggle("theme-dinares", module === "dinares");
-  document.body.classList.toggle("theme-contenedores", module === "contenedores");
-  document.body.classList.toggle("theme-farley", module === "farley");
-  document.body.classList.toggle("theme-verificacion", module === "verificacion");
-  document.body.classList.toggle("theme-reparticion", module === "reparticion");
-  document.body.classList.toggle("theme-vaquitas", module === "vaquitas");
+  updateModuleChrome(meta);
+  rememberRecentModule(module);
 
   const activeNav = document.getElementById("nav-" + module);
-  const firstBtn = activeNav.querySelector(".nav-btn");
-  if (firstBtn) {
-    firstBtn.classList.add("active");
-    const section = firstBtn.dataset.section;
-    switchSection(section);
-    loadSection(section);
+  if (!activeNav) return;
+  const buttons = Array.from(activeNav.querySelectorAll(".nav-btn"));
+  const target =
+    buttons.find((b) => b.dataset.section === opts.section && (!opts.mod || b.dataset.mod === opts.mod)) ||
+    buttons.find((b) => b.dataset.section === opts.section) ||
+    buttons[0];
+  if (target) activateNavButton(activeNav, target);
+}
+
+function updateModuleChrome(meta) {
+  const group = groupLabel(meta.group);
+  document.getElementById("moduleCurrentIcon").textContent = meta.icon;
+  document.getElementById("moduleCurrentGroup").textContent = group;
+  document.getElementById("moduleCurrentLabel").textContent = meta.label;
+  document.getElementById("breadcrumbIcon").textContent = meta.icon;
+  document.getElementById("breadcrumbGroup").textContent = group;
+  document.getElementById("breadcrumbLabel").textContent = meta.label;
+  document.title = meta.label + " · Dashboard FUNLIDI";
+}
+
+// ---- URL routing: #/modulo/seccion[/mod] (back/forward + shareable links) ----
+
+function currentRoute() {
+  const nav = document.getElementById("nav-" + currentModule);
+  const btn = nav ? nav.querySelector(".nav-btn.active") : null;
+  return {
+    module: currentModule,
+    section: btn ? btn.dataset.section : "",
+    mod: btn && btn.dataset.mod ? btn.dataset.mod : "",
+  };
+}
+
+function routeToHash(r) {
+  return "#/" + [r.module, r.section, r.mod].filter(Boolean).map(encodeURIComponent).join("/");
+}
+
+function parseHash(hash) {
+  const parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  if (!parts.length) return null;
+  return { module: parts[0], section: parts[1] || "", mod: parts[2] || "" };
+}
+
+function pushRoute() {
+  const r = currentRoute();
+  storageSet(LAST_KEY, r);
+  const hash = routeToHash(r);
+  if (location.hash !== hash) history.pushState(r, "", hash);
+}
+
+function initRouting() {
+  const fromUrl = parseHash(location.hash);
+  const start = (fromUrl && getModule(fromUrl.module)) ? fromUrl : storageGet(LAST_KEY, null);
+  const r = (start && getModule(start.module)) ? start : { module: "bot" };
+  switchModule(r.module, { section: r.section, mod: r.mod });
+  const now = currentRoute();
+  storageSet(LAST_KEY, now);
+  history.replaceState(now, "", routeToHash(now));
+
+  window.addEventListener("popstate", () => {
+    const p = parseHash(location.hash);
+    if (p && getModule(p.module)) switchModule(p.module, { section: p.section, mod: p.mod });
+  });
+}
+
+// ---- Recent modules (chips under the launcher button) ----
+
+function rememberRecentModule(module) {
+  const list = storageGet(RECENT_KEY, []).filter((m) => m !== module);
+  list.unshift(module);
+  storageSet(RECENT_KEY, list.slice(0, 6));
+  renderRecentModules();
+}
+
+function renderRecentModules() {
+  const el = document.getElementById("moduleRecent");
+  if (!el) return;
+  const recent = storageGet(RECENT_KEY, [])
+    .filter((id) => id !== currentModule)
+    .map(getModule)
+    .filter(Boolean)
+    .slice(0, 3);
+  el.innerHTML = recent.map((m) =>
+    '<button type="button" class="module-chip" data-module="' + m.id + '" title="' + escHtml(groupLabel(m.group) + " › " + m.label) + '">' +
+    '<span class="material-icons">' + m.icon + '</span><span>' + escHtml(m.label) + '</span></button>'
+  ).join("");
+  el.querySelectorAll(".module-chip").forEach((b) => b.addEventListener("click", () => goToModule(b.dataset.module)));
+}
+
+// ---- Module launcher / quick switcher (button, breadcrumb or Ctrl+K) ----
+
+let paletteItems = [];
+let paletteIndex = 0;
+
+function normalizeSearch(s) {
+  return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function moduleSections(m) {
+  const nav = document.getElementById("nav-" + m.id);
+  if (!nav) return [];
+  return Array.from(nav.querySelectorAll(".nav-btn")).map((b) => ({
+    section: b.dataset.section,
+    mod: b.dataset.mod || "",
+    label: ((b.querySelector("span:not(.material-icons)") || b).textContent || "").trim(),
+    icon: (b.querySelector(".material-icons") || {}).textContent || "chevron_right",
+  }));
+}
+
+function buildPaletteItems(query) {
+  const q = normalizeSearch(query).trim();
+  const items = [];
+  const mods = availableModules();
+
+  if (!q) {
+    const recent = storageGet(RECENT_KEY, []).filter((id) => id !== currentModule).map(getModule).filter(Boolean).slice(0, 4);
+    recent.forEach((m) => items.push({ kind: "module", m, heading: "Recientes" }));
+    MODULE_GROUPS.forEach((g) => {
+      mods.filter((m) => m.group === g.id).forEach((m) => items.push({ kind: "module", m, heading: g.label }));
+    });
+    return items;
   }
+
+  const terms = q.split(/\s+/);
+  const matches = (text) => terms.every((t) => normalizeSearch(text).includes(t));
+  mods.forEach((m) => {
+    const hay = [m.label, m.desc, groupLabel(m.group), m.id].join(" ");
+    if (matches(hay)) items.push({ kind: "module", m, heading: "Modulos" });
+  });
+  // A section is listed when the whole query matches "module + group + section"
+  // AND at least one word is about the section itself, so "anticipo" alone lists
+  // the module, while "anticipo estad" or "descargar" jump straight to a section.
+  mods.forEach((m) => {
+    moduleSections(m).forEach((s) => {
+      const sec = normalizeSearch(s.label);
+      if (matches([m.label, groupLabel(m.group), s.label].join(" ")) && terms.some((t) => sec.includes(t))) {
+        items.push({ kind: "section", m, s, heading: "Secciones" });
+      }
+    });
+  });
+  return items;
+}
+
+function renderPalette() {
+  const list = document.getElementById("modulePaletteList");
+  const query = document.getElementById("modulePaletteInput").value;
+  paletteItems = buildPaletteItems(query);
+  if (paletteIndex >= paletteItems.length) paletteIndex = 0;
+
+  if (!paletteItems.length) {
+    list.innerHTML = '<div class="module-palette-empty"><span class="material-icons">search_off</span>No hay modulos que coincidan con "' + escHtml(query) + '"</div>';
+    return;
+  }
+
+  let html = "";
+  let lastHeading = null;
+  paletteItems.forEach((it, i) => {
+    if (it.heading !== lastHeading) {
+      html += '<div class="module-palette-heading">' + escHtml(it.heading) + "</div>";
+      lastHeading = it.heading;
+    }
+    const active = i === paletteIndex ? " active" : "";
+    const current = it.m.id === currentModule && it.kind === "module" ? '<span class="module-palette-current">Actual</span>' : "";
+    const badge = it.m.badge && it.kind === "module" ? '<span class="module-palette-badge">' + escHtml(it.m.badge) + "</span>" : "";
+    if (it.kind === "module") {
+      html += '<div class="module-palette-item' + active + '" role="option" data-index="' + i + '" aria-selected="' + (i === paletteIndex) + '">' +
+        '<span class="material-icons module-palette-icon theme-swatch-' + it.m.id + '">' + it.m.icon + "</span>" +
+        '<span class="module-palette-text"><span class="module-palette-label">' + escHtml(it.m.label) + badge + "</span>" +
+        '<span class="module-palette-desc">' + escHtml(groupLabel(it.m.group) + " · " + it.m.desc) + "</span></span>" +
+        current + '<span class="material-icons module-palette-go">arrow_forward</span></div>';
+    } else {
+      html += '<div class="module-palette-item' + active + '" role="option" data-index="' + i + '" aria-selected="' + (i === paletteIndex) + '">' +
+        '<span class="material-icons module-palette-icon theme-swatch-' + it.m.id + '">' + escHtml(it.s.icon) + "</span>" +
+        '<span class="module-palette-text"><span class="module-palette-label">' + escHtml(it.s.label) + "</span>" +
+        '<span class="module-palette-desc">' + escHtml(groupLabel(it.m.group) + " › " + it.m.label) + "</span></span>" +
+        '<span class="material-icons module-palette-go">arrow_forward</span></div>';
+    }
+  });
+  list.innerHTML = html;
+  list.querySelectorAll(".module-palette-item").forEach((el) => {
+    el.addEventListener("click", () => choosePaletteItem(Number(el.dataset.index)));
+    el.addEventListener("mousemove", () => {
+      const i = Number(el.dataset.index);
+      if (i !== paletteIndex) { paletteIndex = i; highlightPalette(); }
+    });
+  });
+}
+
+function highlightPalette() {
+  const list = document.getElementById("modulePaletteList");
+  list.querySelectorAll(".module-palette-item").forEach((el) => {
+    const on = Number(el.dataset.index) === paletteIndex;
+    el.classList.toggle("active", on);
+    el.setAttribute("aria-selected", on);
+    if (on) el.scrollIntoView({ block: "nearest" });
+  });
+}
+
+function choosePaletteItem(i) {
+  const it = paletteItems[i];
+  if (!it) return;
+  closeModulePalette();
+  if (it.kind === "module") goToModule(it.m.id);
+  else goToModule(it.m.id, { section: it.s.section, mod: it.s.mod });
+}
+
+function openModulePalette() {
+  const overlay = document.getElementById("modulePalette");
+  if (!overlay.hidden) return;
+  const input = document.getElementById("modulePaletteInput");
+  input.value = "";
+  paletteIndex = 0;
+  renderPalette();
+  overlay.hidden = false;
+  document.getElementById("moduleCurrentBtn").setAttribute("aria-expanded", "true");
+  setTimeout(() => input.focus(), 0);
+}
+
+function closeModulePalette() {
+  document.getElementById("modulePalette").hidden = true;
+  document.getElementById("moduleCurrentBtn").setAttribute("aria-expanded", "false");
+}
+
+function initModulePalette() {
+  const overlay = document.getElementById("modulePalette");
+  const input = document.getElementById("modulePaletteInput");
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModulePalette(); });
+  input.addEventListener("input", () => { paletteIndex = 0; renderPalette(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); paletteIndex = (paletteIndex + 1) % Math.max(paletteItems.length, 1); highlightPalette(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); paletteIndex = (paletteIndex - 1 + paletteItems.length) % Math.max(paletteItems.length, 1); highlightPalette(); }
+    else if (e.key === "Enter") { e.preventDefault(); choosePaletteItem(paletteIndex); }
+    else if (e.key === "Escape") { e.preventDefault(); closeModulePalette(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    // Registered from initializeApp(), i.e. only after login.
+    if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+      e.preventDefault();
+      if (overlay.hidden) openModulePalette(); else closeModulePalette();
+    }
+  });
 }
 
 function switchSection(section) {
@@ -227,6 +517,9 @@ function switchSection(section) {
     "reparticion-descargar": "Descargar - Vaquita",
     "vaquitas-registros": "Directorio - Vaquitas",
     "vaquitas-descargar": "Descargar - Vaquitas",
+    "anticipo-registros": "Validaciones - Anticipo",
+    "anticipo-estadisticas": "Estadisticas - Anticipo",
+    "anticipo-descargar": "Descargar - Anticipo",
   };
   document.getElementById("sectionTitle").textContent = titles[section] || "Registros";
 }
@@ -265,6 +558,8 @@ function loadSection(section, silent) {
   if (section === "verificacion-busqueda") loadVerificacionBusqueda(silent);
   if (section === "reparticion-registros") loadReparticionRegistros(silent);
   if (section === "vaquitas-registros") loadVaquitasRegistros(silent);
+  if (section === "anticipo-registros") loadAnticipoRegistros(silent);
+  if (section === "anticipo-estadisticas") loadAnticipoStats(silent);
 }
 
 function startAutoRefresh() {
@@ -5864,3 +6159,268 @@ async function executeLiderPersonaDelete() {
   }
 }
 
+
+// ========== ANTICIPO (BOT @antregalo_bot) - SOLO LECTURA ==========
+
+let anticipoAllData = [];
+let anticipoExpandedKey = null;
+let anticipoEstado = "";
+
+function initAnticipo() {
+  document.getElementById("anticipoSearchInput").addEventListener("input", renderAnticipoTable);
+  document.getElementById("anticipoSort").addEventListener("change", renderAnticipoTable);
+  document.querySelectorAll("#anticipoEstadoFilter .segmented-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#anticipoEstadoFilter .segmented-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      anticipoEstado = btn.dataset.value;
+      anticipoExpandedKey = null;
+      renderAnticipoTable();
+    });
+  });
+
+  document.getElementById("btnAnticipoDownload").addEventListener("click", async () => {
+    const btn = document.getElementById("btnAnticipoDownload");
+    const info = document.getElementById("anticipoDownloadInfo");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="material-icons">hourglass_top</span> Preparando archivo...';
+    try {
+      const resp = await fetch("/api/anticipo/download");
+      if (!resp.ok) throw new Error("Error al descargar");
+      const blob = await resp.blob();
+      const header = resp.headers.get("Content-Disposition") || "";
+      const m = header.match(/filename="(.+)"/);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = m ? m[1] : "Liquidacion_Anticipo.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      info.textContent = "Descarga completada.";
+    } catch (err) {
+      info.textContent = "Error al descargar.";
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<span class="material-icons">description</span> Descargar XLSX';
+    }
+  });
+}
+
+function anticipoNum(v) {
+  const n = Number(v || 0);
+  return isNaN(n) ? "—" : n.toLocaleString("es-CO");
+}
+
+function timeAgo(dateStr) {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return "";
+  const s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (s < 60) return "hace un momento";
+  const min = Math.floor(s / 60);
+  if (min < 60) return "hace " + min + " min";
+  const h = Math.floor(min / 60);
+  if (h < 24) return "hace " + h + " h";
+  const days = Math.floor(h / 24);
+  return "hace " + days + " dia" + (days !== 1 ? "s" : "");
+}
+
+function anticipoEstadoOf(r) {
+  if (r.validado) return "validado";
+  if (r.intentos_fallidos > 0) return "fallos";
+  return "pendiente";
+}
+
+function anticipoBadge(r) {
+  let html;
+  if (r.validado) html = '<span class="estado-badge estado-completo">Validado</span>';
+  else if (r.intentos_fallidos > 0) html = '<span class="estado-badge estado-fallido">Intento fallido</span>';
+  else html = '<span class="estado-badge estado-incompleto">Pendiente</span>';
+  if (r.validado && r.intentos_fallidos > 0) {
+    html += ' <span class="anticipo-fail-chip" title="Documentos incorrectos enviados">' + r.intentos_fallidos + " fallo" + (r.intentos_fallidos !== 1 ? "s" : "") + "</span>";
+  }
+  return html;
+}
+
+async function loadAnticipoRegistros(silent) {
+  const tbody = document.getElementById("anticipoTableBody");
+  if (!silent) tbody.innerHTML = '<tr class="empty-row"><td colspan="10"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>Cargando datos...</p></div></td></tr>';
+  try {
+    const resp = await fetch("/api/anticipo/data");
+    if (!resp.ok) throw new Error("Error");
+    const json = await resp.json();
+    anticipoAllData = json.data || [];
+    renderAnticipoTable();
+    updateRefreshIndicator(false);
+  } catch (err) {
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="10"><div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar datos.</p></div></td></tr>';
+  }
+}
+
+function renderAnticipoProgress() {
+  const total = anticipoAllData.length;
+  const val = anticipoAllData.filter((r) => r.validado).length;
+  const pct = total ? Math.round((val / total) * 1000) / 10 : 0;
+  document.getElementById("anticipoProgress").hidden = total === 0;
+  document.getElementById("anticipoProgressCount").textContent = val + " de " + total;
+  document.getElementById("anticipoProgressPct").textContent = pct + "%";
+  document.getElementById("anticipoProgressFill").style.width = pct + "%";
+
+  const counts = { "": total, validado: 0, pendiente: 0, fallos: 0 };
+  anticipoAllData.forEach((r) => {
+    if (r.validado) counts.validado++; else counts.pendiente++;
+    if (r.intentos_fallidos > 0) counts.fallos++;
+  });
+  document.querySelectorAll("#anticipoEstadoFilter .segmented-count").forEach((el) => {
+    el.textContent = counts[el.dataset.count];
+  });
+}
+
+function anticipoKey(r) {
+  return String(r.documento_identidad || r.id);
+}
+
+function toggleAnticipoDetail(key) {
+  anticipoExpandedKey = anticipoExpandedKey === key ? null : key;
+  renderAnticipoTable();
+}
+
+function buildAnticipoDetailHtml(r) {
+  const f = (v) => (v !== null && v !== undefined && String(v).trim() ? escHtml(String(v).trim()) : "—");
+  const usuario = r.telegram_username ? "@" + r.telegram_username : "—";
+  const flag = getCountryFlag(r.pais);
+  const item = (icon, label, value) =>
+    '<div class="ayudas-detail-item"><span class="material-icons">' + icon + '</span><span class="ayudas-detail-label">' + label + ':</span><span class="ayudas-detail-value">' + value + "</span></div>";
+  const ultima = r.ultima_consulta ? formatDate(r.ultima_consulta) + ' <span class="anticipo-ago">(' + timeAgo(r.ultima_consulta) + ")</span>" : "—";
+
+  return '<div class="ayudas-detail-card">' +
+    '<div class="ayudas-detail-section"><div class="ayudas-detail-title"><span class="material-icons">verified</span> ACTIVIDAD EN EL BOT</div><div class="ayudas-detail-grid">' +
+      item("check_circle", "Estado", anticipoBadge(r)) +
+      item("event_available", "Primera validacion", r.validated_at ? formatDate(r.validated_at) : "—") +
+      item("history", "Ultima consulta", ultima) +
+      item("visibility", "Consultas", String(r.consultas || 0)) +
+      item("gpp_maybe", "Intentos fallidos", String(r.intentos_fallidos || 0)) +
+      item("tag", "Telegram ID", f(r.flag_telegram_user_id)) +
+    "</div></div>" +
+    '<div class="ayudas-detail-section"><div class="ayudas-detail-title"><span class="material-icons">account_balance_wallet</span> LIQUIDACION</div><div class="ayudas-detail-grid">' +
+      item("savings", "Anticipo", '<span class="inventario-qty-badge">' + anticipoNum(r.anticipo) + "</span>") +
+      item("payments", "Pago", '<span class="inventario-qty-badge">' + anticipoNum(r.pago) + "</span>") +
+    "</div></div>" +
+    '<div class="ayudas-detail-section"><div class="ayudas-detail-title"><span class="material-icons">person</span> INFORMACION PERSONAL</div><div class="ayudas-detail-grid">' +
+      item("badge", "Nombres", f(r.nombre_completo)) +
+      item("alternate_email", "Telegram", escHtml(usuario)) +
+      item("assignment_ind", "Documento", f(r.documento_identidad)) +
+      item("flight", "Pasaporte", f(r.pasaporte)) +
+      item("phone", "Telefono", f(r.telefono)) +
+      item("mail", "Correo", f(r.correo)) +
+      item("location_city", "Ciudad", f(r.ciudad) + (r.departamento ? ", " + f(r.departamento) : "")) +
+      item("public", "Pais", flag + " " + f(r.pais)) +
+      item("markunread_mailbox", "Codigo postal", f(r.codigo_postal)) +
+    "</div></div>" +
+    '<div class="ayudas-detail-section ayudas-detail-section-meta"><div class="ayudas-detail-meta-row">' +
+      '<span class="material-icons">lock</span> Solo lectura: los datos vienen de la tabla liquidacion_anticipo y del bot.' +
+    "</div></div>" +
+  "</div>";
+}
+
+function renderAnticipoTable() {
+  renderAnticipoProgress();
+  const tbody = document.getElementById("anticipoTableBody");
+  const search = normalizeSearch(document.getElementById("anticipoSearchInput").value).trim().replace(/^@/, "");
+  const sort = document.getElementById("anticipoSort").value;
+
+  let rows = anticipoAllData.slice();
+  if (search) {
+    rows = rows.filter((r) =>
+      [r.nombre_completo, r.documento_identidad, r.pasaporte, r.telegram_username, r.pais, r.ciudad, r.correo]
+        .some((v) => v && normalizeSearch(v).includes(search))
+    );
+  }
+  if (anticipoEstado === "validado") rows = rows.filter((r) => r.validado);
+  else if (anticipoEstado === "pendiente") rows = rows.filter((r) => !r.validado);
+  else if (anticipoEstado === "fallos") rows = rows.filter((r) => r.intentos_fallidos > 0);
+
+  const by = {
+    nombre: (a, b) => String(a.nombre_completo || "").localeCompare(String(b.nombre_completo || ""), "es"),
+    reciente: (a, b) => String(b.ultima_consulta || "").localeCompare(String(a.ultima_consulta || "")),
+    consultas: (a, b) => (b.consultas || 0) - (a.consultas || 0),
+    fallos: (a, b) => (b.intentos_fallidos || 0) - (a.intentos_fallidos || 0),
+    pago: (a, b) => Number(b.pago || 0) - Number(a.pago || 0),
+  };
+  rows.sort(by[sort] || by.nombre);
+
+  document.getElementById("anticipoTableCount").textContent = rows.length + " registro" + (rows.length !== 1 ? "s" : "");
+
+  if (!rows.length) {
+    const msg = search || anticipoEstado ? "No se encontraron registros con esos filtros." : "Aun no hay registros de Anticipo.";
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="10"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>' + msg + "</p></div></td></tr>";
+    return;
+  }
+
+  let html = "";
+  rows.forEach((r) => {
+    const key = anticipoKey(r);
+    const open = anticipoExpandedKey === key;
+    const usuario = r.telegram_username ? "@" + r.telegram_username : "—";
+    const ultima = r.ultima_consulta
+      ? '<span title="' + escHtml(formatDate(r.ultima_consulta)) + '">' + timeAgo(r.ultima_consulta) + "</span>"
+      : "—";
+    html += '<tr class="ayudas-row anticipo-row-' + anticipoEstadoOf(r) + '" data-key="' + escHtml(key) + '">' +
+      '<td class="ayudas-expand-cell"><span class="material-icons ayudas-expand-icon">' + (open ? "expand_less" : "expand_more") + "</span></td>" +
+      "<td><strong>" + escHtml(r.nombre_completo || "—") + "</strong></td>" +
+      "<td>" + escHtml(usuario) + "</td>" +
+      "<td>" + escHtml(r.documento_identidad || "—") + "</td>" +
+      "<td>" + getCountryFlag(r.pais) + " " + escHtml(r.pais || "—") + "</td>" +
+      '<td style="text-align:right">' + anticipoNum(r.anticipo) + "</td>" +
+      '<td style="text-align:right">' + anticipoNum(r.pago) + "</td>" +
+      "<td>" + anticipoBadge(r) + "</td>" +
+      '<td style="text-align:right">' + (r.consultas || 0) + "</td>" +
+      "<td>" + ultima + "</td>" +
+    "</tr>";
+    if (open) html += '<tr class="ayudas-detail-row"><td colspan="10">' + buildAnticipoDetailHtml(r) + "</td></tr>";
+  });
+  tbody.innerHTML = html;
+  tbody.querySelectorAll("tr[data-key]").forEach((tr) => {
+    tr.addEventListener("click", () => toggleAnticipoDetail(tr.dataset.key));
+  });
+}
+
+async function loadAnticipoStats(silent) {
+  const el = document.getElementById("anticipoStatsGrid");
+  const recentEl = document.getElementById("anticipoRecent");
+  if (!silent) el.innerHTML = '<div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>Cargando estadisticas...</p></div>';
+  try {
+    const resp = await fetch("/api/anticipo/stats");
+    if (!resp.ok) throw new Error("Error");
+    const d = await resp.json();
+    const card = (icon, value, label, extra) =>
+      '<div class="stat-card' + (extra || "") + '"><span class="material-icons stat-icon">' + icon + '</span><div class="stat-info"><span class="stat-value">' + value + '</span><span class="stat-label">' + label + "</span></div></div>";
+    el.innerHTML =
+      card("people", d.total, "Total de personas") +
+      card("verified", d.validados, "Validaron en el bot") +
+      card("pending", d.pendientes, "Pendientes") +
+      card("percent", d.pct_validado + "%", "% Validado") +
+      card("visibility", d.total_consultas, "Consultas totales") +
+      card("gpp_maybe", d.con_fallos, "Personas con intentos fallidos", d.con_fallos ? " stat-card-warn" : "") +
+      card("report", d.fallos_sin_validar, "Fallaron y aun no validan", d.fallos_sin_validar ? " stat-card-warn" : "") +
+      card("savings", anticipoNum(d.total_anticipo), "Total anticipo") +
+      card("payments", anticipoNum(d.total_pago), "Total pago") +
+      card("price_check", anticipoNum(d.pago_validado), "Pago de quienes validaron") +
+      card("schedule", d.ultima_consulta ? '<span class="stat-date">' + formatDateStrict(d.ultima_consulta) + "</span>" : "—", "Ultima consulta");
+
+    const rec = d.recientes || [];
+    recentEl.innerHTML = rec.length
+      ? rec.map((r) =>
+          '<div class="anticipo-recent-item"><span class="material-icons">how_to_reg</span>' +
+          '<span class="anticipo-recent-name"><strong>' + escHtml(r.nombre_completo || "—") + "</strong> " +
+          '<span class="anticipo-recent-user">' + escHtml(r.telegram_username ? "@" + r.telegram_username : "") + "</span></span>" +
+          '<span class="anticipo-recent-meta">' + (r.consultas || 0) + " consulta" + (r.consultas !== 1 ? "s" : "") + ' · <span title="' + escHtml(formatDate(r.ultima_consulta)) + '">' + timeAgo(r.ultima_consulta) + "</span></span></div>"
+        ).join("")
+      : '<div class="empty-state"><span class="material-icons empty-icon">hourglass_empty</span><p>Nadie ha consultado en el bot todavia.</p></div>';
+    updateRefreshIndicator(false);
+  } catch (err) {
+    el.innerHTML = '<div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar estadisticas.</p></div>';
+  }
+}
