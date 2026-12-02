@@ -2903,3 +2903,205 @@ kbd {
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* ========== ANTICIPO: editar persona ========== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* columna de editar fija a la derecha: siempre visible aunque la tabla tenga scroll */
+#anticipoTable th:last-child,
+.anticipo-actions-cell {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+}
+
+#anticipoTable th:last-child {
+  background: var(--clr-primary);
+}
+
+.anticipo-actions-cell {
+  text-align: center;
+  padding-left: 4px !important;
+  padding-right: 8px !important;
+  background: #FFFFFF;
+  box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.18);
+}
+
+.ayudas-row:hover .anticipo-actions-cell {
+  background: var(--clr-bg-light);
+}
+
+.anticipo-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #9E9E9E;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.anticipo-edit-btn .material-icons {
+  font-size: 18px;
+}
+
+.ayudas-row:hover .anticipo-edit-btn,
+.anticipo-edit-btn:focus-visible {
+  color: var(--clr-primary-dark);
+  border-color: var(--clr-border);
+  background: #FFFFFF;
+}
+
+.anticipo-edit-btn:hover {
+  background: var(--clr-bg-light) !important;
+}
+
+.anticipo-detail-hint {
+  align-self: center;
+  margin-left: auto;
+  font-size: 12px;
+  color: #9E9E9E;
+}
+
+@keyframes anticipoSaved {
+  from { background: #C8E6C9; }
+  to { background: transparent; }
+}
+
+.anticipo-row-saved td {
+  animation: anticipoSaved 2.4s ease-out;
+}
+
+.anticipo-modal {
+  max-width: 620px;
+}
+
+.anticipo-form-section + .anticipo-form-section {
+  border-top: 1px solid #EEEEEE;
+  padding-top: 14px;
+}
+
+.anticipo-form-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--clr-primary-dark);
+  margin-bottom: 10px;
+}
+
+.anticipo-form-title .material-icons {
+  font-size: 17px;
+}
+
+.anticipo-amount {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.anticipo-form-note {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #757575;
+  padding-top: 4px;
+}
+
+.anticipo-form-note .material-icons {
+  font-size: 16px;
+  color: var(--clr-primary);
+  margin-top: 1px;
+}
+
+.form-input.form-input-changed {
+  border-color: #FFB300;
+  background: #FFFDE7;
+}
+
+.form-input.form-input-invalid {
+  border-color: #E53935;
+  background: #FFEBEE;
+}
+
+.anticipo-changes {
+  border: 1px solid #FFE082;
+  background: #FFF8E1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.anticipo-changes-title {
+  font-weight: 700;
+  color: #8D6E00;
+  margin-bottom: 6px;
+}
+
+.anticipo-change {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.anticipo-change .material-icons {
+  font-size: 15px;
+  color: #9E9E9E;
+}
+
+.anticipo-change-label {
+  font-weight: 600;
+  color: #424242;
+  min-width: 110px;
+}
+
+.anticipo-change-from {
+  color: #9E9E9E;
+  text-decoration: line-through;
+  word-break: break-all;
+}
+
+.anticipo-change-to {
+  color: #212121;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.anticipo-change-amount .anticipo-change-to {
+  color: #E65100;
+}
+
+.anticipo-form-error {
+  border: 1px solid #EF9A9A;
+  background: #FFEBEE;
+  color: #C62828;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.anticipo-changes[hidden],
+.anticipo-form-error[hidden] {
+  display: none;
+}

@@ -2558,11 +2558,44 @@ async def set_contenedores_validacion(data: dict = Body(...)):
 
 
 # ========== ANTICIPO (BOT @antregalo_bot) ENDPOINTS ==========
-# Solo lectura: liquidacion_anticipo (datos) + anticipo_validaciones (lo que
-# registra el bot). El dashboard no modifica montos ni validaciones.
+# liquidacion_anticipo (datos, editables por un admin desde el dashboard) +
+# anticipo_validaciones (lo que registra el bot; el dashboard solo la lee).
+# Los usuarios de Telegram nunca pueden modificar su informacion: solo el bot lee.
 
 ANTICIPO_TABLE = "liquidacion_anticipo"
 ANTICIPO_FLAG_TABLE = "anticipo_validaciones"
+
+# campo -> (etiqueta, obligatorio)
+ANTICIPO_TEXT_FIELDS = {
+    "nombre_completo": ("Nombres y Apellidos", True),
+    "documento_identidad": ("Documento de Identidad", True),
+    "pasaporte": ("Pasaporte", False),
+    "telefono": ("Telefono", False),
+    "correo": ("Correo", False),
+    "ciudad": ("Ciudad", False),
+    "departamento": ("Departamento", False),
+    "pais": ("Pais", False),
+    "codigo_postal": ("Codigo postal", False),
+}
+ANTICIPO_AMOUNT_FIELDS = {"anticipo": "ANTICIPO", "pago": "PAGO"}
+
+
+def _anticipo_amount(value, label):
+    """Acepta 1234567, '1.234.567' o '1,234,567'. Rechaza negativos, decimales y texto."""
+    if isinstance(value, bool):
+        raise HTTPException(status_code=400, detail=f"{label} no es un numero valido")
+    if isinstance(value, int):
+        n = value
+    else:
+        s = re.sub(r"[\s.,$]", "", str(value if value is not None else ""))
+        if not s:
+            raise HTTPException(status_code=400, detail=f"{label} es obligatorio")
+        if not s.isdigit():
+            raise HTTPException(status_code=400, detail=f"{label} debe ser un numero entero sin signo")
+        n = int(s)
+    if n < 0 or n > 9_000_000_000_000_000:
+        raise HTTPException(status_code=400, detail=f"{label} fuera de rango")
+    return n
 
 
 def _anticipo_rows():
@@ -2588,6 +2621,68 @@ def _anticipo_rows():
 async def get_anticipo_data():
     rows = _anticipo_rows()
     return {"data": rows, "total": len(rows)}
+
+
+@app.put("/api/anticipo/edit/{record_id}")
+async def edit_anticipo_entry(record_id: int, request: Request, data: dict = Body(...)):
+    """Actualiza solo los campos enviados. Los cambios se ven en el bot de inmediato."""
+    existing = supabase_inventario.table(ANTICIPO_TABLE).select("*").eq("id", record_id).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    old = existing.data[0]
+
+    row = {}
+    for field, (label, required) in ANTICIPO_TEXT_FIELDS.items():
+        if field not in data:
+            continue
+        value = str(data.get(field) or "").strip()
+        if field == "documento_identidad":
+            value = re.sub(r"\s+", "", value)
+        if required and not value:
+            raise HTTPException(status_code=400, detail=f"{label} es obligatorio")
+        row[field] = value or None
+    for field, label in ANTICIPO_AMOUNT_FIELDS.items():
+        if field in data:
+            row[field] = _anticipo_amount(data.get(field), label)
+
+    old_username = _norm_contenedor_user(old.get("telegram_username"))
+    new_username = old_username
+    if "telegram_username" in data:
+        new_username = _norm_contenedor_user(data.get("telegram_username"))
+        if not new_username:
+            raise HTTPException(status_code=400, detail="El usuario de Telegram es obligatorio (sin el, la persona no puede usar el bot)")
+        if not re.fullmatch(r"[a-z0-9_]{4,32}", new_username):
+            raise HTTPException(status_code=400, detail="Usuario de Telegram invalido: solo letras, numeros y _ (4 a 32 caracteres)")
+        row["telegram_username"] = new_username
+
+    # quitar lo que no cambio
+    row = {k: v for k, v in row.items() if v != old.get(k)}
+    if not row:
+        return {"success": True, "changed": [], "data": old}
+
+    if "documento_identidad" in row:
+        dup = supabase_inventario.table(ANTICIPO_TABLE).select("id,nombre_completo").eq("documento_identidad", row["documento_identidad"]).neq("id", record_id).execute()
+        if dup.data:
+            raise HTTPException(status_code=409, detail=f"Ese documento ya pertenece a {dup.data[0].get('nombre_completo') or 'otra persona'}")
+    if "telegram_username" in row:
+        dup = supabase_inventario.table(ANTICIPO_TABLE).select("id,nombre_completo").eq("telegram_username", new_username).neq("id", record_id).execute()
+        if dup.data:
+            raise HTTPException(status_code=409, detail=f"@{new_username} ya pertenece a {dup.data[0].get('nombre_completo') or 'otra persona'}")
+
+    res = supabase_inventario.table(ANTICIPO_TABLE).update(row).eq("id", record_id).execute()
+
+    # El historial del bot se guarda por usuario: si cambio el @usuario, se mueve con la persona
+    # (salvo que el nuevo @usuario ya tenga su propio historial).
+    if "telegram_username" in row and old_username:
+        taken = supabase_inventario.table(ANTICIPO_FLAG_TABLE).select("id").eq("telegram_username", new_username).execute()
+        if not taken.data:
+            supabase_inventario.table(ANTICIPO_FLAG_TABLE).update({"telegram_username": new_username}).eq("telegram_username", old_username).execute()
+
+    editor = _SESSIONS.get(request.cookies.get("session") or "", {}).get("username", "?")
+    cambios = ", ".join(f"{k}: {old.get(k)!r} -> {v!r}" for k, v in row.items())
+    print(f"[ANTICIPO] {datetime.now(COL_TZ):%Y-%m-%d %H:%M} {editor} edito id={record_id} ({old.get('nombre_completo')}): {cambios}", flush=True)
+
+    return {"success": True, "changed": list(row.keys()), "data": res.data[0] if res.data else {**old, **row}}
 
 
 @app.get("/api/anticipo/stats")

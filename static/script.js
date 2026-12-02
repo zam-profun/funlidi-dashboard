@@ -6160,11 +6160,14 @@ async function executeLiderPersonaDelete() {
 }
 
 
-// ========== ANTICIPO (BOT @antregalo_bot) - SOLO LECTURA ==========
+// ========== ANTICIPO (BOT @antregalo_bot) ==========
+// El admin puede editar los datos de liquidacion_anticipo; anticipo_validaciones solo se lee.
 
 let anticipoAllData = [];
 let anticipoExpandedKey = null;
 let anticipoEstado = "";
+let anticipoSavedId = null;
+let anticipoEditOriginal = null;
 
 function initAnticipo() {
   document.getElementById("anticipoSearchInput").addEventListener("input", renderAnticipoTable);
@@ -6178,6 +6181,8 @@ function initAnticipo() {
       renderAnticipoTable();
     });
   });
+
+  initAnticipoForm();
 
   document.getElementById("btnAnticipoDownload").addEventListener("click", async () => {
     const btn = document.getElementById("btnAnticipoDownload");
@@ -6246,7 +6251,7 @@ function anticipoBadge(r) {
 
 async function loadAnticipoRegistros(silent) {
   const tbody = document.getElementById("anticipoTableBody");
-  if (!silent) tbody.innerHTML = '<tr class="empty-row"><td colspan="10"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>Cargando datos...</p></div></td></tr>';
+  if (!silent) tbody.innerHTML = '<tr class="empty-row"><td colspan="11"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>Cargando datos...</p></div></td></tr>';
   try {
     const resp = await fetch("/api/anticipo/data");
     if (!resp.ok) throw new Error("Error");
@@ -6255,7 +6260,7 @@ async function loadAnticipoRegistros(silent) {
     renderAnticipoTable();
     updateRefreshIndicator(false);
   } catch (err) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="10"><div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar datos.</p></div></td></tr>';
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="11"><div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar datos.</p></div></td></tr>';
   }
 }
 
@@ -6319,9 +6324,10 @@ function buildAnticipoDetailHtml(r) {
       item("public", "Pais", flag + " " + f(r.pais)) +
       item("markunread_mailbox", "Codigo postal", f(r.codigo_postal)) +
     "</div></div>" +
-    '<div class="ayudas-detail-section ayudas-detail-section-meta"><div class="ayudas-detail-meta-row">' +
-      '<span class="material-icons">lock</span> Solo lectura: los datos vienen de la tabla liquidacion_anticipo y del bot.' +
-    "</div></div>" +
+    '<div class="inventario-detail-actions">' +
+      '<button type="button" class="btn btn-sm btn-edit" data-edit-id="' + r.id + '"><span class="material-icons" style="font-size:16px">edit</span> Editar datos</button>' +
+      '<span class="anticipo-detail-hint">La actividad en el bot la registra el bot y no se edita.</span>' +
+    "</div>" +
   "</div>";
 }
 
@@ -6355,7 +6361,7 @@ function renderAnticipoTable() {
 
   if (!rows.length) {
     const msg = search || anticipoEstado ? "No se encontraron registros con esos filtros." : "Aun no hay registros de Anticipo.";
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="10"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>' + msg + "</p></div></td></tr>";
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="11"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>' + msg + "</p></div></td></tr>";
     return;
   }
 
@@ -6367,7 +6373,8 @@ function renderAnticipoTable() {
     const ultima = r.ultima_consulta
       ? '<span title="' + escHtml(formatDate(r.ultima_consulta)) + '">' + timeAgo(r.ultima_consulta) + "</span>"
       : "—";
-    html += '<tr class="ayudas-row anticipo-row-' + anticipoEstadoOf(r) + '" data-key="' + escHtml(key) + '">' +
+    const saved = anticipoSavedId === r.id ? " anticipo-row-saved" : "";
+    html += '<tr class="ayudas-row anticipo-row-' + anticipoEstadoOf(r) + saved + '" data-key="' + escHtml(key) + '">' +
       '<td class="ayudas-expand-cell"><span class="material-icons ayudas-expand-icon">' + (open ? "expand_less" : "expand_more") + "</span></td>" +
       "<td><strong>" + escHtml(r.nombre_completo || "—") + "</strong></td>" +
       "<td>" + escHtml(usuario) + "</td>" +
@@ -6378,13 +6385,21 @@ function renderAnticipoTable() {
       "<td>" + anticipoBadge(r) + "</td>" +
       '<td style="text-align:right">' + (r.consultas || 0) + "</td>" +
       "<td>" + ultima + "</td>" +
+      '<td class="anticipo-actions-cell"><button type="button" class="anticipo-edit-btn" data-edit-id="' + r.id + '" title="Editar ' + escHtml(r.nombre_completo || "") + '" aria-label="Editar ' + escHtml(r.nombre_completo || "") + '"><span class="material-icons">edit</span></button></td>' +
     "</tr>";
-    if (open) html += '<tr class="ayudas-detail-row"><td colspan="10">' + buildAnticipoDetailHtml(r) + "</td></tr>";
+    if (open) html += '<tr class="ayudas-detail-row"><td colspan="11">' + buildAnticipoDetailHtml(r) + "</td></tr>";
   });
   tbody.innerHTML = html;
   tbody.querySelectorAll("tr[data-key]").forEach((tr) => {
     tr.addEventListener("click", () => toggleAnticipoDetail(tr.dataset.key));
   });
+  tbody.querySelectorAll("[data-edit-id]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openAnticipoEditModal(Number(btn.dataset.editId));
+    });
+  });
+  anticipoSavedId = null;
 }
 
 async function loadAnticipoStats(silent) {
@@ -6422,5 +6437,194 @@ async function loadAnticipoStats(silent) {
     updateRefreshIndicator(false);
   } catch (err) {
     el.innerHTML = '<div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar estadisticas.</p></div>';
+  }
+}
+
+// ---------- Anticipo: editar persona ----------
+
+const ANTICIPO_FORM_FIELDS = [
+  { id: "anticipoFormAnticipo", field: "anticipo", label: "ANTICIPO", amount: true },
+  { id: "anticipoFormPago", field: "pago", label: "PAGO", amount: true },
+  { id: "anticipoFormUsername", field: "telegram_username", label: "Usuario Telegram" },
+  { id: "anticipoFormDocumento", field: "documento_identidad", label: "Documento" },
+  { id: "anticipoFormPasaporte", field: "pasaporte", label: "Pasaporte" },
+  { id: "anticipoFormNombre", field: "nombre_completo", label: "Nombres" },
+  { id: "anticipoFormTelefono", field: "telefono", label: "Telefono" },
+  { id: "anticipoFormCorreo", field: "correo", label: "Correo" },
+  { id: "anticipoFormPais", field: "pais", label: "Pais" },
+  { id: "anticipoFormCiudad", field: "ciudad", label: "Ciudad" },
+  { id: "anticipoFormDepartamento", field: "departamento", label: "Departamento" },
+  { id: "anticipoFormPostal", field: "codigo_postal", label: "Codigo postal" },
+];
+
+function anticipoParseAmount(raw) {
+  const s = String(raw || "").replace(/[\s.,$]/g, "");
+  if (!s) return { ok: false, msg: "es obligatorio" };
+  if (!/^\d+$/.test(s)) return { ok: false, msg: "debe ser un numero entero" };
+  return { ok: true, value: Number(s) };
+}
+
+function anticipoFieldValue(def, raw) {
+  if (def.amount) return anticipoParseAmount(raw);
+  let v = String(raw || "").trim();
+  if (def.field === "telegram_username") v = v.replace(/^@+/, "").trim().toLowerCase();
+  if (def.field === "documento_identidad") v = v.replace(/\s+/g, "");
+  return { ok: true, value: v };
+}
+
+function anticipoOriginalValue(def, r) {
+  if (def.amount) return Number(r[def.field] || 0);
+  const v = String(r[def.field] == null ? "" : r[def.field]).trim();
+  return def.field === "telegram_username" ? v.toLowerCase() : v;
+}
+
+function anticipoShow(def, v) {
+  if (def.amount) return anticipoNum(v);
+  if (v === "" || v == null) return "(vacio)";
+  return def.field === "telegram_username" ? "@" + v : String(v);
+}
+
+function anticipoFormDiff() {
+  const r = anticipoEditOriginal;
+  const changes = [];
+  const errors = [];
+  ANTICIPO_FORM_FIELDS.forEach((def) => {
+    const input = document.getElementById(def.id);
+    const parsed = anticipoFieldValue(def, input.value);
+    let invalid = !parsed.ok;
+    if (!invalid && (def.field === "nombre_completo" || def.field === "documento_identidad" || def.field === "telegram_username") && !parsed.value) {
+      invalid = true;
+      parsed.msg = "es obligatorio";
+    }
+    if (!invalid && def.field === "telegram_username" && !/^[a-z0-9_]{4,32}$/.test(parsed.value)) {
+      invalid = true;
+      parsed.msg = "solo letras, numeros y _ (4 a 32)";
+    }
+    input.classList.toggle("form-input-invalid", invalid);
+    if (invalid) {
+      errors.push(def.label + " " + parsed.msg);
+      input.classList.remove("form-input-changed");
+      return;
+    }
+    const before = anticipoOriginalValue(def, r);
+    const changed = parsed.value !== before;
+    input.classList.toggle("form-input-changed", changed);
+    if (changed) changes.push({ def, before, after: parsed.value });
+  });
+  return { changes, errors };
+}
+
+function refreshAnticipoFormState() {
+  if (!anticipoEditOriginal) return;
+  const { changes, errors } = anticipoFormDiff();
+  const box = document.getElementById("anticipoChanges");
+  const btn = document.getElementById("btnAnticipoModalSubmit");
+  const err = document.getElementById("anticipoFormError");
+  if (!err.dataset.server) {
+    err.hidden = !errors.length;
+    err.textContent = errors.join(" · ");
+  }
+
+  if (changes.length) {
+    box.hidden = false;
+    box.innerHTML = '<div class="anticipo-changes-title">Cambios a guardar</div>' + changes.map((c) =>
+      '<div class="anticipo-change' + (c.def.amount ? " anticipo-change-amount" : "") + '"><span class="anticipo-change-label">' + escHtml(c.def.label) + "</span>" +
+      '<span class="anticipo-change-from">' + escHtml(anticipoShow(c.def, c.before)) + "</span>" +
+      '<span class="material-icons">arrow_forward</span>' +
+      '<span class="anticipo-change-to">' + escHtml(anticipoShow(c.def, c.after)) + "</span></div>"
+    ).join("");
+  } else {
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+  btn.disabled = !changes.length || errors.length > 0;
+  btn.textContent = changes.length ? "Guardar " + changes.length + " cambio" + (changes.length !== 1 ? "s" : "") : "Sin cambios";
+}
+
+function initAnticipoForm() {
+  const form = document.getElementById("anticipoForm");
+  form.addEventListener("input", () => {
+    delete document.getElementById("anticipoFormError").dataset.server;
+    refreshAnticipoFormState();
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitAnticipoForm();
+  });
+  document.querySelectorAll("#anticipoForm .anticipo-amount").forEach((input) => {
+    input.addEventListener("blur", () => {
+      const p = anticipoParseAmount(input.value);
+      if (p.ok) input.value = anticipoNum(p.value);
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.getElementById("anticipoModalOverlay").style.display === "flex") {
+      e.preventDefault();
+      closeAnticipoModal();
+    }
+  });
+}
+
+function openAnticipoEditModal(id) {
+  const r = anticipoAllData.find((item) => item.id === id);
+  if (!r) return;
+  anticipoEditOriginal = r;
+  document.getElementById("anticipoEditId").value = id;
+  document.getElementById("anticipoModalTitle").textContent = "Editar: " + (r.nombre_completo || "persona");
+  ANTICIPO_FORM_FIELDS.forEach((def) => {
+    const input = document.getElementById(def.id);
+    const v = anticipoOriginalValue(def, r);
+    input.value = def.amount ? anticipoNum(v) : def.field === "telegram_username" && v ? "@" + v : v;
+    input.classList.remove("form-input-changed", "form-input-invalid");
+  });
+  const err = document.getElementById("anticipoFormError");
+  delete err.dataset.server;
+  err.hidden = true;
+  refreshAnticipoFormState();
+  document.getElementById("anticipoModalOverlay").style.display = "flex";
+  setTimeout(() => document.getElementById("anticipoFormAnticipo").focus(), 50);
+}
+
+function closeAnticipoModal(event) {
+  if (event && event.target !== event.currentTarget) return;
+  if (anticipoEditOriginal && anticipoFormDiff().changes.length && !confirm("Hay cambios sin guardar. ¿Descartarlos?")) return;
+  document.getElementById("anticipoModalOverlay").style.display = "none";
+  anticipoEditOriginal = null;
+}
+
+async function submitAnticipoForm() {
+  if (!anticipoEditOriginal) return;
+  const { changes, errors } = anticipoFormDiff();
+  if (!changes.length || errors.length) return;
+
+  const r = anticipoEditOriginal;
+  const id = r.id;
+  const payload = {};
+  changes.forEach((c) => { payload[c.def.field] = c.after; });
+
+  const btn = document.getElementById("btnAnticipoModalSubmit");
+  const err = document.getElementById("anticipoFormError");
+  btn.disabled = true;
+  btn.textContent = "Guardando...";
+  try {
+    const resp = await fetch("/api/anticipo/edit/" + id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(json.detail || "No se pudo guardar");
+
+    const wasOpen = anticipoExpandedKey === anticipoKey(r);
+    anticipoEditOriginal = null;
+    document.getElementById("anticipoModalOverlay").style.display = "none";
+    if (json.data && wasOpen) anticipoExpandedKey = anticipoKey(json.data);
+    anticipoSavedId = id;
+    await loadAnticipoRegistros(true);
+  } catch (e) {
+    err.dataset.server = "1";
+    err.hidden = false;
+    err.textContent = e.message || "No se pudo guardar. Intenta de nuevo.";
+    refreshAnticipoFormState();
   }
 }

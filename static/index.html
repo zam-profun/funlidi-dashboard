@@ -1102,12 +1102,12 @@
       </div>
     </section>
 
-    <!-- ========== ANTICIPO SECTIONS (BOT @antregalo_bot, solo lectura) ========== -->
+    <!-- ========== ANTICIPO SECTIONS (BOT @antregalo_bot) ========== -->
 
     <section class="content-section" id="section-anticipo-registros">
       <div class="info-banner">
         <span class="material-icons">info</span>
-        <p>Personas de la Liquidacion de Anticipo y lo que registra el bot <strong>@antregalo_bot</strong>: quien valido su documento, cuando, cuantas veces consulto y si hubo intentos fallidos. Solo lectura: los montos y validaciones no se editan desde aqui. Haz clic en una fila para ver el detalle.</p>
+        <p>Personas de la Liquidacion de Anticipo y lo que registra el bot <strong>@antregalo_bot</strong>: quien valido su documento, cuando, cuantas veces consulto y si hubo intentos fallidos. Haz clic en una fila para ver el detalle, o en <span class="material-icons" style="font-size:16px;vertical-align:-3px">edit</span> para editar sus datos. Los cambios se ven en el bot de inmediato.</p>
       </div>
       <div class="anticipo-progress" id="anticipoProgress" hidden>
         <div class="anticipo-progress-text">
@@ -1150,11 +1150,12 @@
               <th>Estado</th>
               <th style="text-align:right">Consultas</th>
               <th>Ultima consulta</th>
+              <th style="width:48px"><span class="sr-only">Editar</span></th>
             </tr>
           </thead>
           <tbody id="anticipoTableBody">
             <tr class="empty-row">
-              <td colspan="10">
+              <td colspan="11">
                 <div class="empty-state">
                   <span class="material-icons empty-icon">inbox</span>
                   <p>Cargando datos...</p>
@@ -2387,6 +2388,108 @@
             <button class="btn btn-danger" onclick="executeContenedoresDelete()">Eliminar</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ========== ANTICIPO MODAL (editar persona) ========== -->
+
+    <div class="modal-overlay" id="anticipoModalOverlay" style="display:none" onclick="closeAnticipoModal(event)">
+      <div class="modal anticipo-modal" id="anticipoModal" role="dialog" aria-modal="true" aria-labelledby="anticipoModalTitle" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <span class="material-icons modal-header-icon">edit_note</span>
+          <span class="modal-title" id="anticipoModalTitle">Editar persona</span>
+          <span class="material-icons modal-close" onclick="closeAnticipoModal()" title="Cerrar (Esc)">close</span>
+        </div>
+        <form class="modal-body" id="anticipoForm" autocomplete="off" novalidate>
+          <input type="hidden" id="anticipoEditId" value="">
+
+          <div class="anticipo-form-section">
+            <div class="anticipo-form-title"><span class="material-icons">account_balance_wallet</span> Liquidacion</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormAnticipo">ANTICIPO (USD)</label>
+                <input type="text" inputmode="numeric" id="anticipoFormAnticipo" data-field="anticipo" class="form-input anticipo-amount" placeholder="0">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormPago">PAGO (USD)</label>
+                <input type="text" inputmode="numeric" id="anticipoFormPago" data-field="pago" class="form-input anticipo-amount" placeholder="0">
+              </div>
+            </div>
+          </div>
+
+          <div class="anticipo-form-section">
+            <div class="anticipo-form-title"><span class="material-icons">key</span> Acceso al bot</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormUsername">Telegram @usuario</label>
+                <input type="text" id="anticipoFormUsername" data-field="telegram_username" class="form-input" placeholder="@usuario" spellcheck="false">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormDocumento">Documento de Identidad</label>
+                <input type="text" id="anticipoFormDocumento" data-field="documento_identidad" class="form-input" placeholder="Ej: 12345678" spellcheck="false">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormPasaporte">Pasaporte</label>
+                <input type="text" id="anticipoFormPasaporte" data-field="pasaporte" class="form-input" placeholder="Opcional" spellcheck="false">
+              </div>
+              <div class="form-group anticipo-form-note">
+                <span class="material-icons">info</span>
+                <span>La persona entra al bot con su <strong>@usuario</strong> y escribiendo su <strong>documento o pasaporte</strong>. Si cambia alguno, debera usar el nuevo.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="anticipo-form-section">
+            <div class="anticipo-form-title"><span class="material-icons">person</span> Informacion personal</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormNombre">Nombres y Apellidos</label>
+                <input type="text" id="anticipoFormNombre" data-field="nombre_completo" class="form-input">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormTelefono">Telefono</label>
+                <input type="text" id="anticipoFormTelefono" data-field="telefono" class="form-input">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormCorreo">Correo</label>
+                <input type="email" id="anticipoFormCorreo" data-field="correo" class="form-input">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormPais">Pais</label>
+                <input type="text" id="anticipoFormPais" data-field="pais" class="form-input">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormCiudad">Ciudad</label>
+                <input type="text" id="anticipoFormCiudad" data-field="ciudad" class="form-input">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormDepartamento">Departamento</label>
+                <input type="text" id="anticipoFormDepartamento" data-field="departamento" class="form-input">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormPostal">Codigo postal</label>
+                <input type="text" id="anticipoFormPostal" data-field="codigo_postal" class="form-input">
+              </div>
+              <div class="form-group"></div>
+            </div>
+          </div>
+
+          <div class="anticipo-changes" id="anticipoChanges" hidden></div>
+          <div class="anticipo-form-error" id="anticipoFormError" role="alert" hidden></div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeAnticipoModal()">Cancelar</button>
+            <button type="submit" class="btn btn-primary" id="btnAnticipoModalSubmit" disabled>Sin cambios</button>
+          </div>
+        </form>
       </div>
     </div>
 
