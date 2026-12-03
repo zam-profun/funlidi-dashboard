@@ -2623,17 +2623,11 @@ async def get_anticipo_data():
     return {"data": rows, "total": len(rows)}
 
 
-@app.put("/api/anticipo/edit/{record_id}")
-async def edit_anticipo_entry(record_id: int, request: Request, data: dict = Body(...)):
-    """Actualiza solo los campos enviados. Los cambios se ven en el bot de inmediato."""
-    existing = supabase_inventario.table(ANTICIPO_TABLE).select("*").eq("id", record_id).execute()
-    if not existing.data:
-        raise HTTPException(status_code=404, detail="Registro no encontrado")
-    old = existing.data[0]
-
+def _anticipo_clean(data, partial):
+    """Valida y normaliza los campos de una persona. partial=True: solo los enviados (editar)."""
     row = {}
     for field, (label, required) in ANTICIPO_TEXT_FIELDS.items():
-        if field not in data:
+        if partial and field not in data:
             continue
         value = str(data.get(field) or "").strip()
         if field == "documento_identidad":
@@ -2642,45 +2636,74 @@ async def edit_anticipo_entry(record_id: int, request: Request, data: dict = Bod
             raise HTTPException(status_code=400, detail=f"{label} es obligatorio")
         row[field] = value or None
     for field, label in ANTICIPO_AMOUNT_FIELDS.items():
-        if field in data:
+        if not partial or field in data:
             row[field] = _anticipo_amount(data.get(field), label)
-
-    old_username = _norm_contenedor_user(old.get("telegram_username"))
-    new_username = old_username
-    if "telegram_username" in data:
-        new_username = _norm_contenedor_user(data.get("telegram_username"))
-        if not new_username:
+    if not partial or "telegram_username" in data:
+        username = _norm_contenedor_user(data.get("telegram_username"))
+        if not username:
             raise HTTPException(status_code=400, detail="El usuario de Telegram es obligatorio (sin el, la persona no puede usar el bot)")
-        if not re.fullmatch(r"[a-z0-9_]{4,32}", new_username):
+        if not re.fullmatch(r"[a-z0-9_]{4,32}", username):
             raise HTTPException(status_code=400, detail="Usuario de Telegram invalido: solo letras, numeros y _ (4 a 32 caracteres)")
-        row["telegram_username"] = new_username
+        row["telegram_username"] = username
+    return row
 
-    # quitar lo que no cambio
-    row = {k: v for k, v in row.items() if v != old.get(k)}
+
+def _anticipo_check_unique(row, exclude_id=None):
+    for field, fmt in (("documento_identidad", "Ese documento"), ("telegram_username", "@{v}")):
+        if field not in row:
+            continue
+        q = supabase_inventario.table(ANTICIPO_TABLE).select("id,nombre_completo").eq(field, row[field])
+        if exclude_id is not None:
+            q = q.neq("id", exclude_id)
+        dup = q.execute()
+        if dup.data:
+            quien = dup.data[0].get("nombre_completo") or "otra persona"
+            raise HTTPException(status_code=409, detail=f"{fmt.format(v=row[field])} ya pertenece a {quien}")
+
+
+def _anticipo_editor(request):
+    return _SESSIONS.get(request.cookies.get("session") or "", {}).get("username", "?")
+
+
+@app.post("/api/anticipo/add")
+async def add_anticipo_entry(request: Request, data: dict = Body(...)):
+    """Agrega una persona. Puede usar el bot de inmediato con su @usuario y documento."""
+    row = _anticipo_clean(data, partial=False)
+    _anticipo_check_unique(row)
+    res = supabase_inventario.table(ANTICIPO_TABLE).insert(row).execute()
+    created = res.data[0] if res.data else row
+    print(f"[ANTICIPO] {datetime.now(COL_TZ):%Y-%m-%d %H:%M} {_anticipo_editor(request)} agrego id={created.get('id')} "
+          f"({row['nombre_completo']}, @{row['telegram_username']}): anticipo={row['anticipo']} pago={row['pago']}", flush=True)
+    return {"success": True, "data": created}
+
+
+@app.put("/api/anticipo/edit/{record_id}")
+async def edit_anticipo_entry(record_id: int, request: Request, data: dict = Body(...)):
+    """Actualiza solo los campos enviados. Los cambios se ven en el bot de inmediato."""
+    existing = supabase_inventario.table(ANTICIPO_TABLE).select("*").eq("id", record_id).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    old = existing.data[0]
+    old_username = _norm_contenedor_user(old.get("telegram_username"))
+
+    row = _anticipo_clean(data, partial=True)
+    row = {k: v for k, v in row.items() if v != old.get(k)}  # quitar lo que no cambio
     if not row:
         return {"success": True, "changed": [], "data": old}
-
-    if "documento_identidad" in row:
-        dup = supabase_inventario.table(ANTICIPO_TABLE).select("id,nombre_completo").eq("documento_identidad", row["documento_identidad"]).neq("id", record_id).execute()
-        if dup.data:
-            raise HTTPException(status_code=409, detail=f"Ese documento ya pertenece a {dup.data[0].get('nombre_completo') or 'otra persona'}")
-    if "telegram_username" in row:
-        dup = supabase_inventario.table(ANTICIPO_TABLE).select("id,nombre_completo").eq("telegram_username", new_username).neq("id", record_id).execute()
-        if dup.data:
-            raise HTTPException(status_code=409, detail=f"@{new_username} ya pertenece a {dup.data[0].get('nombre_completo') or 'otra persona'}")
+    _anticipo_check_unique(row, exclude_id=record_id)
 
     res = supabase_inventario.table(ANTICIPO_TABLE).update(row).eq("id", record_id).execute()
 
     # El historial del bot se guarda por usuario: si cambio el @usuario, se mueve con la persona
     # (salvo que el nuevo @usuario ya tenga su propio historial).
-    if "telegram_username" in row and old_username:
+    new_username = row.get("telegram_username")
+    if new_username and old_username:
         taken = supabase_inventario.table(ANTICIPO_FLAG_TABLE).select("id").eq("telegram_username", new_username).execute()
         if not taken.data:
             supabase_inventario.table(ANTICIPO_FLAG_TABLE).update({"telegram_username": new_username}).eq("telegram_username", old_username).execute()
 
-    editor = _SESSIONS.get(request.cookies.get("session") or "", {}).get("username", "?")
     cambios = ", ".join(f"{k}: {old.get(k)!r} -> {v!r}" for k, v in row.items())
-    print(f"[ANTICIPO] {datetime.now(COL_TZ):%Y-%m-%d %H:%M} {editor} edito id={record_id} ({old.get('nombre_completo')}): {cambios}", flush=True)
+    print(f"[ANTICIPO] {datetime.now(COL_TZ):%Y-%m-%d %H:%M} {_anticipo_editor(request)} edito id={record_id} ({old.get('nombre_completo')}): {cambios}", flush=True)
 
     return {"success": True, "changed": list(row.keys()), "data": res.data[0] if res.data else {**old, **row}}
 

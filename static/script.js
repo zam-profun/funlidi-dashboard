@@ -6168,6 +6168,8 @@ let anticipoExpandedKey = null;
 let anticipoEstado = "";
 let anticipoSavedId = null;
 let anticipoEditOriginal = null;
+let anticipoAddMode = false;
+let anticipoTriedSubmit = false;
 
 function initAnticipo() {
   document.getElementById("anticipoSearchInput").addEventListener("input", renderAnticipoTable);
@@ -6183,6 +6185,7 @@ function initAnticipo() {
   });
 
   initAnticipoForm();
+  document.getElementById("btnAnticipoAdd").addEventListener("click", openAnticipoAddModal);
 
   document.getElementById("btnAnticipoDownload").addEventListener("click", async () => {
     const btn = document.getElementById("btnAnticipoDownload");
@@ -6500,15 +6503,16 @@ function anticipoFormDiff() {
       invalid = true;
       parsed.msg = "solo letras, numeros y _ (4 a 32)";
     }
-    input.classList.toggle("form-input-invalid", invalid);
+    const quiet = invalid && anticipoAddMode && !anticipoTriedSubmit && !input.value.trim();
+    input.classList.toggle("form-input-invalid", invalid && !quiet);
     if (invalid) {
-      errors.push(def.label + " " + parsed.msg);
+      errors.push({ text: def.label + " " + parsed.msg, quiet });
       input.classList.remove("form-input-changed");
       return;
     }
     const before = anticipoOriginalValue(def, r);
     const changed = parsed.value !== before;
-    input.classList.toggle("form-input-changed", changed);
+    input.classList.toggle("form-input-changed", changed && !anticipoAddMode);
     if (changed) changes.push({ def, before, after: parsed.value });
   });
   return { changes, errors };
@@ -6521,8 +6525,16 @@ function refreshAnticipoFormState() {
   const btn = document.getElementById("btnAnticipoModalSubmit");
   const err = document.getElementById("anticipoFormError");
   if (!err.dataset.server) {
-    err.hidden = !errors.length;
-    err.textContent = errors.join(" · ");
+    const shown = errors.filter((e) => !e.quiet).map((e) => e.text);
+    err.hidden = !shown.length;
+    err.textContent = shown.join(" · ");
+  }
+
+  if (anticipoAddMode) {
+    box.hidden = true;
+    btn.disabled = anticipoTriedSubmit && errors.length > 0;
+    btn.textContent = "Añadir persona";
+    return;
   }
 
   if (changes.length) {
@@ -6565,9 +6577,32 @@ function initAnticipoForm() {
   });
 }
 
+function openAnticipoAddModal() {
+  anticipoAddMode = true;
+  anticipoTriedSubmit = false;
+  anticipoEditOriginal = { id: null };
+  document.getElementById("anticipoEditId").value = "";
+  document.getElementById("anticipoModalTitle").textContent = "Añadir persona";
+  document.querySelector("#anticipoModal .modal-header-icon").textContent = "person_add";
+  ANTICIPO_FORM_FIELDS.forEach((def) => {
+    const input = document.getElementById(def.id);
+    input.value = "";
+    input.classList.remove("form-input-changed", "form-input-invalid");
+  });
+  const err = document.getElementById("anticipoFormError");
+  delete err.dataset.server;
+  err.hidden = true;
+  refreshAnticipoFormState();
+  document.getElementById("anticipoModalOverlay").style.display = "flex";
+  setTimeout(() => document.getElementById("anticipoFormAnticipo").focus(), 50);
+}
+
 function openAnticipoEditModal(id) {
   const r = anticipoAllData.find((item) => item.id === id);
   if (!r) return;
+  anticipoAddMode = false;
+  anticipoTriedSubmit = false;
+  document.querySelector("#anticipoModal .modal-header-icon").textContent = "edit_note";
   anticipoEditOriginal = r;
   document.getElementById("anticipoEditId").value = id;
   document.getElementById("anticipoModalTitle").textContent = "Editar: " + (r.nombre_completo || "persona");
@@ -6587,13 +6622,74 @@ function openAnticipoEditModal(id) {
 
 function closeAnticipoModal(event) {
   if (event && event.target !== event.currentTarget) return;
-  if (anticipoEditOriginal && anticipoFormDiff().changes.length && !confirm("Hay cambios sin guardar. ¿Descartarlos?")) return;
+  const dirty = anticipoAddMode
+    ? ANTICIPO_FORM_FIELDS.some((def) => document.getElementById(def.id).value.trim())
+    : anticipoEditOriginal && anticipoFormDiff().changes.length;
+  if (dirty && !confirm(anticipoAddMode ? "¿Descartar esta persona sin guardarla?" : "Hay cambios sin guardar. ¿Descartarlos?")) return;
   document.getElementById("anticipoModalOverlay").style.display = "none";
   anticipoEditOriginal = null;
 }
 
+async function submitAnticipoAdd() {
+  anticipoTriedSubmit = true;
+  const err = document.getElementById("anticipoFormError");
+  delete err.dataset.server;
+  refreshAnticipoFormState();
+  const { errors } = anticipoFormDiff();
+  if (errors.length) {
+    const first = document.querySelector("#anticipoForm .form-input-invalid");
+    if (first) first.focus();
+    return;
+  }
+  const payload = {};
+  ANTICIPO_FORM_FIELDS.forEach((def) => {
+    payload[def.field] = anticipoFieldValue(def, document.getElementById(def.id).value).value;
+  });
+
+  const btn = document.getElementById("btnAnticipoModalSubmit");
+  btn.disabled = true;
+  btn.textContent = "Guardando...";
+  try {
+    const resp = await fetch("/api/anticipo/add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(json.detail || "No se pudo guardar");
+
+    anticipoEditOriginal = null;
+    anticipoAddMode = false;
+    document.getElementById("anticipoModalOverlay").style.display = "none";
+    await anticipoRevealSaved(json.data && json.data.id);
+  } catch (e) {
+    err.dataset.server = "1";
+    err.hidden = false;
+    err.textContent = e.message || "No se pudo guardar. Intenta de nuevo.";
+    refreshAnticipoFormState();
+  }
+}
+
+// Recarga, destaca la fila guardada y la deja a la vista (quita filtros si la ocultaban).
+async function anticipoRevealSaved(id) {
+  anticipoSavedId = id;
+  await loadAnticipoRegistros(true);
+  if (id == null) return;
+  let tr = document.querySelector('#anticipoTableBody [data-edit-id="' + id + '"]');
+  if (!tr) {
+    document.getElementById("anticipoSearchInput").value = "";
+    anticipoEstado = "";
+    document.querySelectorAll("#anticipoEstadoFilter .segmented-btn").forEach((b) => b.classList.toggle("active", b.dataset.value === ""));
+    anticipoSavedId = id;
+    renderAnticipoTable();
+    tr = document.querySelector('#anticipoTableBody [data-edit-id="' + id + '"]');
+  }
+  if (tr) tr.closest("tr").scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
 async function submitAnticipoForm() {
   if (!anticipoEditOriginal) return;
+  if (anticipoAddMode) return submitAnticipoAdd();
   const { changes, errors } = anticipoFormDiff();
   if (!changes.length || errors.length) return;
 
@@ -6619,8 +6715,7 @@ async function submitAnticipoForm() {
     anticipoEditOriginal = null;
     document.getElementById("anticipoModalOverlay").style.display = "none";
     if (json.data && wasOpen) anticipoExpandedKey = anticipoKey(json.data);
-    anticipoSavedId = id;
-    await loadAnticipoRegistros(true);
+    await anticipoRevealSaved(id);
   } catch (e) {
     err.dataset.server = "1";
     err.hidden = false;
