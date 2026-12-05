@@ -13,7 +13,7 @@ import openpyxl
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Body, HTTPException, Request, UploadFile, File
-from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from supabase import create_client, Client
 from openpyxl import Workbook
@@ -188,12 +188,30 @@ async def session_middleware(request: Request, call_next):
             username = _SESSIONS[token].get("username")
             if username not in CIS_ALLOWED_USERS:
                 return JSONResponse(status_code=403, content={"detail": "Sin acceso al modulo CIS"})
-    return await call_next(request)
+    response = await call_next(request)
+    if path.startswith("/static/"):
+        # El navegador debe confirmar con el servidor antes de reusar su copia (ETag),
+        # asi nunca mezcla una pagina nueva con un script.js / styles.css viejo.
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+def _static_version(name):
+    try:
+        return str(int(os.path.getmtime(os.path.join("static", name))))
+    except OSError:
+        return "0"
 
 
 @app.get("/")
 async def index():
-    return FileResponse("static/index.html")
+    # ?v=<fecha del archivo>: cada vez que cambian script.js o styles.css la URL cambia
+    # y el navegador descarga la version nueva.
+    with open("static/index.html", encoding="utf-8") as f:
+        html = f.read()
+    for name in ("script.js", "styles.css"):
+        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={_static_version(name)}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 @app.get("/api/data")
@@ -2577,7 +2595,8 @@ ANTICIPO_TEXT_FIELDS = {
     "pais": ("Pais", False),
     "codigo_postal": ("Codigo postal", False),
 }
-ANTICIPO_AMOUNT_FIELDS = {"anticipo": "ANTICIPO", "pago": "PAGO"}
+ANTICIPO_AMOUNT_FIELDS = {"anticipo": "ANTICIPO", "pago": "PAGO", "total_aumento": "TOTAL AUMENTO"}
+ANTICIPO_OPTIONAL_AMOUNTS = {"total_aumento"}  # vacio = 0
 
 
 def _anticipo_amount(value, label):
@@ -2636,8 +2655,14 @@ def _anticipo_clean(data, partial):
             raise HTTPException(status_code=400, detail=f"{label} es obligatorio")
         row[field] = value or None
     for field, label in ANTICIPO_AMOUNT_FIELDS.items():
-        if not partial or field in data:
-            row[field] = _anticipo_amount(data.get(field), label)
+        if partial and field not in data:
+            continue
+        value = data.get(field)
+        if field in ANTICIPO_OPTIONAL_AMOUNTS and (value is None or not str(value).strip()):
+            value = 0
+        row[field] = _anticipo_amount(value, label)
+    if not partial and not row.get("total_aumento"):
+        row.pop("total_aumento", None)  # la base pone 0 por defecto
     if not partial or "telegram_username" in data:
         username = _norm_contenedor_user(data.get("telegram_username"))
         if not username:
@@ -2663,6 +2688,53 @@ def _anticipo_check_unique(row, exclude_id=None):
 
 def _anticipo_editor(request):
     return _SESSIONS.get(request.cookies.get("session") or "", {}).get("username", "?")
+
+
+def _doc_norm(v):
+    return re.sub(r"[^A-Z0-9]", "", str(v or "").upper())
+
+
+# Bajo /api/cis/ a proposito: el middleware la limita a CIS_ALLOWED_USERS, igual que el modulo CIS.
+@app.get("/api/cis/para-anticipo")
+async def cis_para_anticipo():
+    """Clientes CIS ya convertidos a los campos de liquidacion_anticipo, para copiarlos al crear una persona.
+    ANTICIPO = aporte CIS y PAGO = anticipo CIS (mismo calculo que el modulo CIS)."""
+    cis = supabase_inventario.table(CIS_TABLE).select("*").order("nombre_completo").execute().data or []
+    liq = supabase_inventario.table(ANTICIPO_TABLE).select("id,nombre_completo,documento_identidad,pasaporte,telegram_username").execute().data or []
+    by_doc, by_user = {}, {}
+    for l in liq:
+        for k in ("documento_identidad", "pasaporte"):
+            if _doc_norm(l.get(k)):
+                by_doc[_doc_norm(l[k])] = l
+        if l.get("telegram_username"):
+            by_user[_norm_contenedor_user(l["telegram_username"])] = l
+
+    out = []
+    for r in cis:
+        aporte, anticipo, mejorada = aporte_anticipo(r.get("cantidad_participacion"), r.get("cantidad_participaciones_nuevas"))
+        username = _norm_contenedor_user(r.get("telegram"))
+        documento = re.sub(r"\s+", "", str(r.get("cc") or r.get("pasaporte") or ""))
+        existe = (by_doc.get(_doc_norm(r.get("cc"))) or by_doc.get(_doc_norm(r.get("pasaporte")))
+                  or (by_user.get(username) if username else None))
+        out.append({
+            "cis_id": r.get("id"),
+            "nombre_completo": (r.get("nombre_completo") or "").strip(),
+            "telegram_username": username,
+            "documento_identidad": documento,
+            "pasaporte": (r.get("pasaporte") or "").strip(),
+            "telefono": (r.get("telephone") or "").strip(),
+            "correo": (r.get("email") or "").strip(),
+            "ciudad": (r.get("ciudad") or "").strip(),
+            "departamento": (r.get("departamento") or "").strip(),
+            "pais": (r.get("pais") or "").strip(),
+            "codigo_postal": (r.get("codigo_postal") or "").strip(),
+            "anticipo": aporte,
+            "pago": anticipo,
+            "participaciones": _num_coax(r.get("cantidad_participacion")) + _num_coax(r.get("cantidad_participaciones_nuevas")),
+            "mejorada": mejorada,
+            "en_liquidacion": {"id": existe["id"], "nombre_completo": existe.get("nombre_completo")} if existe else None,
+        })
+    return {"data": out, "total": len(out)}
 
 
 @app.post("/api/anticipo/add")
@@ -2731,6 +2803,8 @@ async def get_anticipo_stats():
         "total_anticipo": sum(to_int(r.get("anticipo")) for r in rows),
         "total_pago": sum(to_int(r.get("pago")) for r in rows),
         "pago_validado": sum(to_int(r.get("pago")) for r in validados),
+        "total_aumento": sum(to_int(r.get("total_aumento")) for r in rows),
+        "con_aumento": sum(1 for r in rows if to_int(r.get("total_aumento")) > 0),
         "ultima_consulta": recientes[0]["ultima_consulta"] if recientes else None,
         "recientes": [
             {
@@ -2753,7 +2827,7 @@ async def download_anticipo_xlsx():
     ws.append([
         "Usuario Telegram", "Nombres y Apellidos", "Pasaporte", "Documento Identidad",
         "Telefono", "Correo", "Ciudad", "Departamento", "Pais", "Codigo Postal",
-        "ANTICIPO", "PAGO", "Validado", "Primera validacion", "Ultima consulta",
+        "ANTICIPO", "PAGO", "TOTAL AUMENTO", "Validado", "Primera validacion", "Ultima consulta",
         "Consultas", "Intentos fallidos",
     ])
     for r in rows:
@@ -2771,6 +2845,7 @@ async def download_anticipo_xlsx():
             r.get("codigo_postal") or "-",
             to_int(r.get("anticipo")),
             to_int(r.get("pago")),
+            to_int(r.get("total_aumento")),
             "Si" if r["validado"] else "No",
             formatear_fecha_simple(r["validated_at"]) if r["validated_at"] else "-",
             formatear_fecha_simple(r["ultima_consulta"]) if r["ultima_consulta"] else "-",
@@ -2783,7 +2858,7 @@ async def download_anticipo_xlsx():
     for cell in ws[1]:
         cell.fill = header_fill
         cell.font = Font(bold=True, size=11)
-    for row in ws.iter_rows(min_row=2, min_col=11, max_col=12):
+    for row in ws.iter_rows(min_row=2, min_col=11, max_col=13):
         for cell in row:
             cell.number_format = "#,##0"
     for column in ws.columns:

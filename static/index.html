@@ -1133,6 +1133,7 @@
           <option value="consultas">Ordenar: Mas consultas</option>
           <option value="fallos">Ordenar: Mas intentos fallidos</option>
           <option value="pago">Ordenar: Mayor pago</option>
+          <option value="aumento">Ordenar: Mayor aumento</option>
         </select>
         <button type="button" class="btn btn-add" id="btnAnticipoAdd">
           <span class="material-icons">person_add</span>
@@ -1151,6 +1152,7 @@
               <th>Pais</th>
               <th style="text-align:right">Anticipo</th>
               <th style="text-align:right">Pago</th>
+              <th style="text-align:right">Aumento</th>
               <th>Estado</th>
               <th style="text-align:right">Consultas</th>
               <th>Ultima consulta</th>
@@ -1159,7 +1161,7 @@
           </thead>
           <tbody id="anticipoTableBody">
             <tr class="empty-row">
-              <td colspan="11">
+              <td colspan="12">
                 <div class="empty-state">
                   <span class="material-icons empty-icon">inbox</span>
                   <p>Cargando datos...</p>
@@ -2407,6 +2409,17 @@
         <form class="modal-body" id="anticipoForm" autocomplete="off" novalidate>
           <input type="hidden" id="anticipoEditId" value="">
 
+          <div class="anticipo-cis-copy" id="anticipoCisCopy" hidden>
+            <label class="anticipo-form-title" for="anticipoCisSearch"><span class="material-icons">content_copy</span> Copiar datos desde CIS</label>
+            <div class="anticipo-cis-search">
+              <span class="material-icons">search</span>
+              <input type="text" id="anticipoCisSearch" class="form-input" placeholder="Buscar en CIS por nombre, documento, pasaporte o @usuario..." autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="anticipoCisResults">
+            </div>
+            <ul class="anticipo-cis-results" id="anticipoCisResults" role="listbox" hidden></ul>
+            <div class="anticipo-cis-picked" id="anticipoCisPicked" hidden></div>
+            <p class="anticipo-cis-hint" id="anticipoCisHint">Elige a alguien de CIS para rellenar el formulario con sus datos y montos. Puedes cambiar lo que necesites antes de guardar.</p>
+          </div>
+
           <div class="anticipo-form-section">
             <div class="anticipo-form-title"><span class="material-icons">account_balance_wallet</span> Liquidacion</div>
             <div class="form-row">
@@ -2417,6 +2430,10 @@
               <div class="form-group">
                 <label class="form-label" for="anticipoFormPago">PAGO (USD)</label>
                 <input type="text" inputmode="numeric" id="anticipoFormPago" data-field="pago" class="form-input anticipo-amount" placeholder="0">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="anticipoFormAumento">TOTAL AUMENTO (USD)</label>
+                <input type="text" inputmode="numeric" id="anticipoFormAumento" data-field="total_aumento" class="form-input anticipo-amount" placeholder="0">
               </div>
             </div>
           </div>

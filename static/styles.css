@@ -3105,3 +3105,172 @@ kbd {
 .anticipo-form-error[hidden] {
   display: none;
 }
+
+/* ========== ANTICIPO: copiar datos desde CIS ========== */
+.anticipo-cis-copy {
+  position: relative;
+  background: var(--clr-bg-light);
+  border: 1px solid var(--clr-bg-hover);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.anticipo-cis-copy[hidden],
+.anticipo-cis-results[hidden],
+.anticipo-cis-picked[hidden],
+.anticipo-cis-hint[hidden] {
+  display: none;
+}
+
+.anticipo-cis-search {
+  position: relative;
+}
+
+.anticipo-cis-search .material-icons {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 20px;
+  color: #9E9E9E;
+  pointer-events: none;
+}
+
+.anticipo-cis-search .form-input {
+  padding-left: 38px;
+  background: #FFFFFF;
+}
+
+.anticipo-cis-results {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  z-index: 5;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  background: #FFFFFF;
+  border: 1px solid #E0E0E0;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.anticipo-cis-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.anticipo-cis-item.active {
+  background: var(--clr-bg-light);
+}
+
+.anticipo-cis-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.anticipo-cis-main strong {
+  color: #212121;
+}
+
+.anticipo-cis-meta {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #757575;
+}
+
+.anticipo-cis-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #E65100;
+  background: #FFF3E0;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.anticipo-cis-amounts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #757575;
+  font-variant-numeric: tabular-nums;
+}
+
+.anticipo-cis-amounts b {
+  color: #212121;
+  font-size: 12px;
+}
+
+.anticipo-cis-empty {
+  padding: 10px;
+  font-size: 13px;
+  color: #757575;
+}
+
+.anticipo-cis-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #757575;
+}
+
+.anticipo-cis-picked {
+  margin-top: 10px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.anticipo-cis-picked-row,
+.anticipo-cis-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.anticipo-cis-picked-row .material-icons {
+  font-size: 18px;
+  color: #43A047;
+}
+
+.anticipo-cis-warn {
+  color: #8D6E00;
+  background: #FFF8E1;
+  border: 1px solid #FFE082;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.anticipo-cis-warn .material-icons {
+  font-size: 18px;
+  color: #F9A825;
+}
+
+.anticipo-link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--clr-primary-dark);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.anticipo-muted {
+  color: #BDBDBD;
+}

@@ -6185,6 +6185,7 @@ function initAnticipo() {
   });
 
   initAnticipoForm();
+  initAnticipoCisCopy();
   document.getElementById("btnAnticipoAdd").addEventListener("click", openAnticipoAddModal);
 
   document.getElementById("btnAnticipoDownload").addEventListener("click", async () => {
@@ -6254,7 +6255,7 @@ function anticipoBadge(r) {
 
 async function loadAnticipoRegistros(silent) {
   const tbody = document.getElementById("anticipoTableBody");
-  if (!silent) tbody.innerHTML = '<tr class="empty-row"><td colspan="11"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>Cargando datos...</p></div></td></tr>';
+  if (!silent) tbody.innerHTML = '<tr class="empty-row"><td colspan="12"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>Cargando datos...</p></div></td></tr>';
   try {
     const resp = await fetch("/api/anticipo/data");
     if (!resp.ok) throw new Error("Error");
@@ -6263,7 +6264,7 @@ async function loadAnticipoRegistros(silent) {
     renderAnticipoTable();
     updateRefreshIndicator(false);
   } catch (err) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="11"><div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar datos.</p></div></td></tr>';
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="12"><div class="empty-state"><span class="material-icons empty-icon">error</span><p>Error al cargar datos.</p></div></td></tr>';
   }
 }
 
@@ -6315,6 +6316,7 @@ function buildAnticipoDetailHtml(r) {
     '<div class="ayudas-detail-section"><div class="ayudas-detail-title"><span class="material-icons">account_balance_wallet</span> LIQUIDACION</div><div class="ayudas-detail-grid">' +
       item("savings", "Anticipo", '<span class="inventario-qty-badge">' + anticipoNum(r.anticipo) + "</span>") +
       item("payments", "Pago", '<span class="inventario-qty-badge">' + anticipoNum(r.pago) + "</span>") +
+      item("trending_up", "Total aumento", '<span class="inventario-qty-badge">' + anticipoNum(r.total_aumento) + "</span>") +
     "</div></div>" +
     '<div class="ayudas-detail-section"><div class="ayudas-detail-title"><span class="material-icons">person</span> INFORMACION PERSONAL</div><div class="ayudas-detail-grid">' +
       item("badge", "Nombres", f(r.nombre_completo)) +
@@ -6357,6 +6359,7 @@ function renderAnticipoTable() {
     consultas: (a, b) => (b.consultas || 0) - (a.consultas || 0),
     fallos: (a, b) => (b.intentos_fallidos || 0) - (a.intentos_fallidos || 0),
     pago: (a, b) => Number(b.pago || 0) - Number(a.pago || 0),
+    aumento: (a, b) => Number(b.total_aumento || 0) - Number(a.total_aumento || 0),
   };
   rows.sort(by[sort] || by.nombre);
 
@@ -6364,7 +6367,7 @@ function renderAnticipoTable() {
 
   if (!rows.length) {
     const msg = search || anticipoEstado ? "No se encontraron registros con esos filtros." : "Aun no hay registros de Anticipo.";
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="11"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>' + msg + "</p></div></td></tr>";
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="12"><div class="empty-state"><span class="material-icons empty-icon">inbox</span><p>' + msg + "</p></div></td></tr>";
     return;
   }
 
@@ -6385,12 +6388,13 @@ function renderAnticipoTable() {
       "<td>" + getCountryFlag(r.pais) + " " + escHtml(r.pais || "—") + "</td>" +
       '<td style="text-align:right">' + anticipoNum(r.anticipo) + "</td>" +
       '<td style="text-align:right">' + anticipoNum(r.pago) + "</td>" +
+      '<td style="text-align:right">' + (Number(r.total_aumento) ? anticipoNum(r.total_aumento) : '<span class="anticipo-muted">0</span>') + "</td>" +
       "<td>" + anticipoBadge(r) + "</td>" +
       '<td style="text-align:right">' + (r.consultas || 0) + "</td>" +
       "<td>" + ultima + "</td>" +
       '<td class="anticipo-actions-cell"><button type="button" class="anticipo-edit-btn" data-edit-id="' + r.id + '" title="Editar ' + escHtml(r.nombre_completo || "") + '" aria-label="Editar ' + escHtml(r.nombre_completo || "") + '"><span class="material-icons">edit</span></button></td>' +
     "</tr>";
-    if (open) html += '<tr class="ayudas-detail-row"><td colspan="11">' + buildAnticipoDetailHtml(r) + "</td></tr>";
+    if (open) html += '<tr class="ayudas-detail-row"><td colspan="12">' + buildAnticipoDetailHtml(r) + "</td></tr>";
   });
   tbody.innerHTML = html;
   tbody.querySelectorAll("tr[data-key]").forEach((tr) => {
@@ -6426,6 +6430,7 @@ async function loadAnticipoStats(silent) {
       card("savings", anticipoNum(d.total_anticipo), "Total anticipo") +
       card("payments", anticipoNum(d.total_pago), "Total pago") +
       card("price_check", anticipoNum(d.pago_validado), "Pago de quienes validaron") +
+      card("trending_up", anticipoNum(d.total_aumento), "Total aumento (" + (d.con_aumento || 0) + " personas)") +
       card("schedule", d.ultima_consulta ? '<span class="stat-date">' + formatDateStrict(d.ultima_consulta) + "</span>" : "—", "Ultima consulta");
 
     const rec = d.recientes || [];
@@ -6448,6 +6453,7 @@ async function loadAnticipoStats(silent) {
 const ANTICIPO_FORM_FIELDS = [
   { id: "anticipoFormAnticipo", field: "anticipo", label: "ANTICIPO", amount: true },
   { id: "anticipoFormPago", field: "pago", label: "PAGO", amount: true },
+  { id: "anticipoFormAumento", field: "total_aumento", label: "TOTAL AUMENTO", amount: true, optional: true },
   { id: "anticipoFormUsername", field: "telegram_username", label: "Usuario Telegram" },
   { id: "anticipoFormDocumento", field: "documento_identidad", label: "Documento" },
   { id: "anticipoFormPasaporte", field: "pasaporte", label: "Pasaporte" },
@@ -6468,6 +6474,7 @@ function anticipoParseAmount(raw) {
 }
 
 function anticipoFieldValue(def, raw) {
+  if (def.amount && def.optional && !String(raw || "").trim()) return { ok: true, value: 0 };
   if (def.amount) return anticipoParseAmount(raw);
   let v = String(raw || "").trim();
   if (def.field === "telegram_username") v = v.replace(/^@+/, "").trim().toLowerCase();
@@ -6583,6 +6590,10 @@ function openAnticipoAddModal() {
   anticipoEditOriginal = { id: null };
   document.getElementById("anticipoEditId").value = "";
   document.getElementById("anticipoModalTitle").textContent = "Añadir persona";
+  prepareAnticipoCisCopy().then(() => {
+    const search = document.getElementById("anticipoCisSearch");
+    if (!document.getElementById("anticipoCisCopy").hidden && !search.disabled) search.focus();
+  });
   document.querySelector("#anticipoModal .modal-header-icon").textContent = "person_add";
   ANTICIPO_FORM_FIELDS.forEach((def) => {
     const input = document.getElementById(def.id);
@@ -6602,6 +6613,7 @@ function openAnticipoEditModal(id) {
   if (!r) return;
   anticipoAddMode = false;
   anticipoTriedSubmit = false;
+  document.getElementById("anticipoCisCopy").hidden = true;
   document.querySelector("#anticipoModal .modal-header-icon").textContent = "edit_note";
   anticipoEditOriginal = r;
   document.getElementById("anticipoEditId").value = id;
@@ -6722,4 +6734,204 @@ async function submitAnticipoForm() {
     err.textContent = e.message || "No se pudo guardar. Intenta de nuevo.";
     refreshAnticipoFormState();
   }
+}
+
+// ---------- Anticipo: copiar datos desde CIS al crear una persona ----------
+// Solo para usuarios con acceso a CIS (el servidor tambien lo exige: /api/cis/...).
+
+let anticipoCisData = null;
+let anticipoCisMatches = [];
+let anticipoCisActive = -1;
+
+function initAnticipoCisCopy() {
+  const input = document.getElementById("anticipoCisSearch");
+  input.addEventListener("input", () => {
+    anticipoCisActive = 0;
+    renderAnticipoCisResults();
+  });
+  input.addEventListener("focus", () => {
+    if (input.value.trim()) renderAnticipoCisResults();
+  });
+  input.addEventListener("keydown", (e) => {
+    const open = !document.getElementById("anticipoCisResults").hidden;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) return renderAnticipoCisResults();
+      const n = anticipoCisMatches.length;
+      if (!n) return;
+      anticipoCisActive = (anticipoCisActive + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      highlightAnticipoCis();
+    } else if (e.key === "Enter") {
+      e.preventDefault(); // no enviar el formulario
+      if (open && anticipoCisMatches[anticipoCisActive]) pickAnticipoCis(anticipoCisMatches[anticipoCisActive]);
+    } else if (e.key === "Escape" && open) {
+      e.preventDefault();
+      e.stopPropagation(); // cerrar solo la lista, no el formulario
+      hideAnticipoCisResults();
+    }
+  });
+  input.addEventListener("blur", () => setTimeout(hideAnticipoCisResults, 150));
+}
+
+async function prepareAnticipoCisCopy() {
+  const box = document.getElementById("anticipoCisCopy");
+  const input = document.getElementById("anticipoCisSearch");
+  const picked = document.getElementById("anticipoCisPicked");
+  const hint = document.getElementById("anticipoCisHint");
+  input.value = "";
+  picked.hidden = true;
+  picked.innerHTML = "";
+  hint.hidden = false;
+  hideAnticipoCisResults();
+  box.hidden = !cisAccessAllowed();
+  if (box.hidden) return;
+
+  input.disabled = true;
+  input.placeholder = "Cargando clientes de CIS...";
+  try {
+    const resp = await fetch("/api/cis/para-anticipo");
+    if (!resp.ok) throw new Error(resp.status === 403 ? "sin acceso" : "error");
+    anticipoCisData = (await resp.json()).data || [];
+    input.disabled = false;
+    input.placeholder = "Buscar en CIS por nombre, documento, pasaporte o @usuario... (" + anticipoCisData.length + " clientes)";
+  } catch (err) {
+    if (err.message === "sin acceso") {
+      box.hidden = true;
+      return;
+    }
+    input.placeholder = "No se pudo cargar CIS. Cierra y vuelve a abrir el formulario.";
+  }
+}
+
+function searchAnticipoCis(query) {
+  const q = normalizeSearch(query).trim().replace(/^@/, "");
+  if (!q || !anticipoCisData) return [];
+  const terms = q.split(/\s+/);
+  const digits = q.replace(/[^a-z0-9]/g, "");
+  const scored = [];
+  anticipoCisData.forEach((r) => {
+    const name = normalizeSearch(r.nombre_completo);
+    const docs = [r.documento_identidad, r.pasaporte].map((v) => normalizeSearch(v).replace(/[^a-z0-9]/g, ""));
+    const user = normalizeSearch(r.telegram_username);
+    const hay = name + " " + docs.join(" ") + " " + user + " " + normalizeSearch(r.pais) + " " + normalizeSearch(r.ciudad);
+    // un documento puede escribirse con puntos, guiones o espacios: 34.566.708 = 34566708
+    const matchTerm = (t) => {
+      if (hay.includes(t)) return true;
+      const alnum = t.replace(/[^a-z0-9]/g, "");
+      return alnum.length >= 3 && docs.some((d) => d.includes(alnum));
+    };
+    if (!terms.every(matchTerm)) return;
+    let score = 3;
+    if (digits && docs.some((d) => d && d === digits)) score = 0;
+    else if (user && user === q) score = 0;
+    else if (name.startsWith(q)) score = 1;
+    else if (terms.every((t) => name.includes(t))) score = 2;
+    scored.push({ r, score });
+  });
+  scored.sort((a, b) => a.score - b.score || String(a.r.nombre_completo).localeCompare(String(b.r.nombre_completo), "es"));
+  return scored.slice(0, 8).map((s) => s.r);
+}
+
+function renderAnticipoCisResults() {
+  const input = document.getElementById("anticipoCisSearch");
+  const list = document.getElementById("anticipoCisResults");
+  anticipoCisMatches = searchAnticipoCis(input.value);
+  if (!input.value.trim()) return hideAnticipoCisResults();
+  if (anticipoCisActive < 0 || anticipoCisActive >= anticipoCisMatches.length) anticipoCisActive = 0;
+
+  if (!anticipoCisMatches.length) {
+    list.innerHTML = '<li class="anticipo-cis-empty">Nadie en CIS coincide con esa busqueda.</li>';
+  } else {
+    list.innerHTML = anticipoCisMatches.map((r, i) => {
+      const meta = [
+        r.documento_identidad ? "Doc " + escHtml(r.documento_identidad) : "",
+        r.telegram_username ? "@" + escHtml(r.telegram_username) : "",
+        r.pais ? getCountryFlag(r.pais) + " " + escHtml(r.pais) : "",
+      ].filter(Boolean).join(" · ");
+      const badge = r.en_liquidacion ? '<span class="anticipo-cis-badge">Ya en Liquidacion</span>' : "";
+      return '<li class="anticipo-cis-item" role="option" id="anticipoCisOpt' + i + '" data-index="' + i + '">' +
+        '<div class="anticipo-cis-main"><strong>' + escHtml(r.nombre_completo || "—") + "</strong>" + badge +
+        '<span class="anticipo-cis-meta">' + meta + "</span></div>" +
+        '<div class="anticipo-cis-amounts"><span>ANTICIPO <b>' + anticipoNum(r.anticipo) + "</b></span><span>PAGO <b>" + anticipoNum(r.pago) + "</b></span></div>" +
+      "</li>";
+    }).join("");
+    list.querySelectorAll(".anticipo-cis-item").forEach((li) => {
+      // mousedown: se dispara antes del blur del buscador
+      li.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        pickAnticipoCis(anticipoCisMatches[Number(li.dataset.index)]);
+      });
+      li.addEventListener("mousemove", () => {
+        if (anticipoCisActive !== Number(li.dataset.index)) {
+          anticipoCisActive = Number(li.dataset.index);
+          highlightAnticipoCis();
+        }
+      });
+    });
+  }
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  highlightAnticipoCis();
+}
+
+function highlightAnticipoCis() {
+  const input = document.getElementById("anticipoCisSearch");
+  document.querySelectorAll("#anticipoCisResults .anticipo-cis-item").forEach((li) => {
+    const on = Number(li.dataset.index) === anticipoCisActive;
+    li.classList.toggle("active", on);
+    li.setAttribute("aria-selected", on ? "true" : "false");
+    if (on) {
+      input.setAttribute("aria-activedescendant", li.id);
+      li.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+function hideAnticipoCisResults() {
+  const list = document.getElementById("anticipoCisResults");
+  list.hidden = true;
+  const input = document.getElementById("anticipoCisSearch");
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+
+function pickAnticipoCis(r) {
+  if (!r) return;
+  ANTICIPO_FORM_FIELDS.forEach((def) => {
+    const input = document.getElementById(def.id);
+    const v = r[def.field];
+    if (def.amount) input.value = anticipoNum(v);
+    else if (def.field === "telegram_username") input.value = v ? "@" + v : "";
+    else input.value = v == null ? "" : String(v);
+  });
+  hideAnticipoCisResults();
+  const search = document.getElementById("anticipoCisSearch");
+  search.value = "";
+
+  const picked = document.getElementById("anticipoCisPicked");
+  const part = r.participaciones + " participacion" + (r.participaciones !== 1 ? "es" : "") + (r.mejorada ? " · mejorada" : "");
+  let html = '<div class="anticipo-cis-picked-row"><span class="material-icons">check_circle</span>' +
+    "<span>Datos copiados de CIS: <strong>" + escHtml(r.nombre_completo) + "</strong> (" + part + ")</span></div>";
+  if (r.en_liquidacion) {
+    html += '<div class="anticipo-cis-warn"><span class="material-icons">warning</span><span>' +
+      escHtml(r.en_liquidacion.nombre_completo || "Esta persona") + " ya esta en Liquidacion. Para guardarla como nueva, cambia el documento y el @usuario, o " +
+      '<button type="button" class="anticipo-link-btn" id="anticipoCisEditExisting">edita la que ya existe</button>.</span></div>';
+  }
+  picked.innerHTML = html;
+  picked.hidden = false;
+  document.getElementById("anticipoCisHint").hidden = true;
+
+  const editBtn = document.getElementById("anticipoCisEditExisting");
+  if (editBtn) {
+    editBtn.addEventListener("click", () => {
+      document.getElementById("anticipoModalOverlay").style.display = "none";
+      anticipoEditOriginal = null;
+      anticipoAddMode = false;
+      openAnticipoEditModal(r.en_liquidacion.id);
+    });
+  }
+
+  delete document.getElementById("anticipoFormError").dataset.server;
+  refreshAnticipoFormState();
+  document.getElementById(r.en_liquidacion ? "anticipoFormDocumento" : "anticipoFormAnticipo").focus();
 }
